@@ -44,6 +44,8 @@ export const users = pgTable(
     isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
     // Null until the person sets a password; such accounts can't sign in.
     passwordHash: text("password_hash"),
+    // Email about assignments and due dates (Assessment 08). In-app notifications are always on.
+    emailNotifications: boolean("email_notifications").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("users_email_unique").on(sql`lower(${t.email})`)],
@@ -265,11 +267,18 @@ export const attachments = pgTable(
     sizeBytes: integer("size_bytes").notNull(),
     storageKey: text("storage_key").notNull().unique(),
     sha256: text("sha256").notNull(),
+    // pending: upload URL handed out; ready: bytes checked against size and sha256; rejected: they didn't match.
+    status: text("status").notNull().default("pending"),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    // When the stored object was removed (deleted or rejected attachments, abandoned uploads).
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
     createdAt: createdAt(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
     index("attachments_task_idx").on(t.taskId).where(sql`${t.deletedAt} is null`),
+    index("attachments_cleanup_idx").on(t.createdAt).where(sql`${t.purgedAt} is null and (${t.status} <> 'ready' or ${t.deletedAt} is not null)`),
+    check("attachments_status_check", sql`${t.status} in ('pending', 'ready', 'rejected')`),
     check("attachments_size_check", sql`${t.sizeBytes} > 0 and ${t.sizeBytes} <= 26214400`),
     check("attachments_sha256_check", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check("attachments_file_name_check", sql`char_length(${t.fileName}) between 1 and 255`),
@@ -392,7 +401,11 @@ export const assistantActions = pgTable(
     id: text("id").primaryKey(),
     orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
     projectId: text("project_id").notNull(),
-    answerId: text("answer_id").notNull().references(() => assistantAnswers.id, { onDelete: "cascade" }),
+    // Null for proposals made through an external client (MCP) rather than an answer in the app.
+    answerId: text("answer_id").references(() => assistantAnswers.id, { onDelete: "cascade" }),
+    source: text("source").notNull().default("assistant"),
+    // Optional key from the caller: retrying the same call returns the same proposal.
+    idempotencyKey: text("idempotency_key"),
     proposedFor: text("proposed_for").notNull().references(() => users.id, { onDelete: "cascade" }),
     tool: text("tool").notNull(),
     // Validated arguments for proposals; for blocked calls, a trimmed copy of what the model sent.
@@ -404,13 +417,18 @@ export const assistantActions = pgTable(
     decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     result: jsonb("result").$type<Record<string, unknown> | null>(),
+    // Compensating action: a confirmed change taken back by the person who confirmed it.
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     foreignKey({ columns: [t.projectId, t.orgId], foreignColumns: [projects.id, projects.orgId], name: "assistant_actions_project_same_org_fk" }).onDelete("cascade"),
     index("assistant_actions_user_idx").on(t.proposedFor, t.createdAt),
-    check("assistant_actions_status_check", sql`${t.status} in ('proposed', 'confirmed', 'rejected', 'blocked')`),
-    check("assistant_actions_decision_check", sql`(${t.status} in ('confirmed', 'rejected')) = (${t.decidedAt} is not null)`),
+    uniqueIndex("assistant_actions_idempotency_unique").on(t.orgId, t.proposedFor, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    check("assistant_actions_status_check", sql`${t.status} in ('proposed', 'confirmed', 'rejected', 'blocked', 'undone')`),
+    check("assistant_actions_decision_check", sql`(${t.status} in ('confirmed', 'rejected', 'undone')) = (${t.decidedAt} is not null)`),
+    check("assistant_actions_undo_check", sql`(${t.status} = 'undone') = (${t.undoneAt} is not null)`),
+    check("assistant_actions_source_check", sql`${t.source} in ('assistant', 'mcp')`),
   ],
 );
 
@@ -543,5 +561,143 @@ export const agentSteps = pgTable(
     uniqueIndex("agent_steps_idempotency_unique").on(t.idempotencyKey),
     index("agent_steps_run_idx").on(t.runId, t.seq),
     check("agent_steps_status_check", sql`${t.status} in ('running', 'done', 'skipped', 'failed')`),
+  ],
+);
+
+/**
+ * Outgoing email (Assessment 08). One row per message we mean to send; the
+ * unique `dedupe_key` means a retried job or a re-processed event can never
+ * queue the same email twice, and the row id doubles as the provider's
+ * idempotency key, so a retry after a lost response is not sent twice either.
+ */
+export const emailDeliveries = pgTable(
+  "email_deliveries",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    // Null for people who aren't users yet (invitations).
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject").notNull(),
+    textBody: text("text_body").notNull(),
+    htmlBody: text("html_body").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    status: text("status").notNull().default("queued"),
+    provider: text("provider"),
+    providerMessageId: text("provider_message_id"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    // Last delivery report from the provider's webhook.
+    reportedAt: timestamp("reported_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("email_deliveries_dedupe_unique").on(t.dedupeKey),
+    uniqueIndex("email_deliveries_provider_msg_unique").on(t.provider, t.providerMessageId).where(sql`${t.providerMessageId} is not null`),
+    index("email_deliveries_org_created_idx").on(t.orgId, t.createdAt),
+    check("email_deliveries_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'bounced', 'complained', 'failed', 'suppressed', 'skipped')`),
+  ],
+);
+
+/** Addresses we stop emailing after a hard bounce or a spam complaint. */
+export const emailSuppressions = pgTable(
+  "email_suppressions",
+  {
+    email: text("email").primaryKey(),
+    reason: text("reason").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("email_suppressions_reason_check", sql`${t.reason} in ('bounced', 'complained')`), check("email_suppressions_lower_check", sql`${t.email} = lower(${t.email})`)],
+);
+
+/**
+ * Every webhook delivery we accepted, keyed by the sender's event id. Inserted
+ * in the same transaction as its effect: a redelivered event hits the primary
+ * key and is acknowledged without being applied again.
+ */
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    provider: text("provider").notNull(),
+    eventId: text("event_id").notNull(),
+    type: text("type").notNull(),
+    // What we did with it: applied, or ignored (an event type or message we don't track).
+    outcome: text("outcome").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.eventId] }), check("webhook_events_outcome_check", sql`${t.outcome} in ('applied', 'ignored')`)],
+);
+
+/**
+ * Personal calendar subscription (ICS). The URL is the credential, so only its
+ * hash is stored; rotating or revoking it ends the old link at once.
+ */
+export const calendarFeeds = pgTable(
+  "calendar_feeds",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [memberships.orgId, memberships.userId], name: "calendar_feeds_member_fk" }).onDelete("cascade"),
+    uniqueIndex("calendar_feeds_active_unique").on(t.orgId, t.userId).where(sql`${t.revokedAt} is null`),
+  ],
+);
+
+/**
+ * Personal access tokens for external AI clients (the MCP server). Scoped:
+ * a token can do at most what its scopes allow AND what the person's current
+ * role allows. Stored hashed; shown once.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [memberships.orgId, memberships.userId], name: "api_tokens_member_fk" }).onDelete("cascade"),
+    index("api_tokens_user_idx").on(t.orgId, t.userId),
+    check("api_tokens_name_check", sql`char_length(${t.name}) between 1 and 60`),
+    check("api_tokens_scopes_check", sql`${t.scopes} <@ array['tasks:read', 'knowledge:read', 'calendar:read', 'tasks:propose', 'comments:propose']::text[] and cardinality(${t.scopes}) > 0`),
+  ],
+);
+
+/** One row per tool call (assistant or MCP): outcome and latency, for monitoring. Arguments are not stored. */
+export const toolInvocations = pgTable(
+  "tool_invocations",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    tool: text("tool").notNull(),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    outcome: text("outcome").notNull(),
+    errorCode: text("error_code"),
+    durationMs: integer("duration_ms").notNull(),
+    requestId: text("request_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("tool_invocations_org_created_idx").on(t.orgId, t.createdAt),
+    check("tool_invocations_kind_check", sql`${t.kind} in ('read', 'write')`),
+    check("tool_invocations_channel_check", sql`${t.channel} in ('assistant', 'mcp')`),
+    check("tool_invocations_outcome_check", sql`${t.outcome} in ('ok', 'error')`),
   ],
 );

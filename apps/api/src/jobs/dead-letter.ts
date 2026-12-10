@@ -20,6 +20,10 @@ async function orgOf(db: Db, data: Record<string, unknown>): Promise<string | nu
     const { rows } = await db.execute<{ org_id: string }>(sql`select org_id from activity_events where id = ${data.eventId}`);
     return rows[0]?.org_id ?? null;
   }
+  if (typeof data.deliveryId === "string") {
+    const { rows } = await db.execute<{ org_id: string }>(sql`select org_id from email_deliveries where id = ${data.deliveryId}`);
+    return rows[0]?.org_id ?? null;
+  }
   if (typeof data.runId === "string") {
     const { rows } = await db.execute<{ org_id: string }>(sql`select org_id from agent_runs where id = ${data.runId}`);
     return rows[0]?.org_id ?? null;

@@ -26,7 +26,7 @@ const schema = z.object({
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   AI_RATE_LIMIT_PER_DAY: z.coerce.number().int().positive().default(200),
   // Tools the assistant may propose (comma-separated). Empty: answers only, no proposals.
-  AI_TOOLS: z.string().default("create_task"),
+  AI_TOOLS: z.string().default("create_task,add_comment"),
   // Content search may return. Any of: project, task, comment.
   AI_DATA_SOURCES: z.string().default("project,task,comment"),
   AI_PROPOSAL_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
@@ -57,7 +57,51 @@ const schema = z.object({
   AGENT_MAX_ACTIONS: z.coerce.number().int().min(1).max(20).default(8),
   AGENT_PLAN_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
   AGENT_APPROVAL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  // Third-party integrations (Assessment 08).
+  // Where browsers and calendar apps reach this API (signed upload links, calendar feeds, the MCP endpoint).
+  PUBLIC_API_URL: z.string().url().default("http://localhost:4000"),
+  // The web app, for links in emails.
+  WEB_URL: z.string().url().default("http://localhost:3000"),
+  // Object storage for attachments: off | local (files on this server, links signed by the API) | s3 (any S3-compatible store).
+  STORAGE_DRIVER: z.enum(["off", "local", "s3"]).default("local"),
+  STORAGE_LOCAL_DIR: z.string().default(".data/uploads"),
+  // Signs local upload/download links. Empty: derived from JWT_SECRET (never the same value).
+  STORAGE_SIGNING_SECRET: z.string().default(""),
+  STORAGE_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  STORAGE_TIMEOUT_MS: z.coerce.number().int().positive().max(120_000).default(15_000),
+  ATTACHMENT_MAX_BYTES: z.coerce.number().int().positive().max(26_214_400).default(26_214_400),
+  S3_ENDPOINT: z.union([z.literal(""), z.string().url()]).default(""),
+  S3_REGION: z.string().default("auto"),
+  S3_BUCKET: z.string().default(""),
+  S3_ACCESS_KEY_ID: z.string().default(""),
+  S3_SECRET_ACCESS_KEY: z.string().default(""),
+  // MinIO and most local stores need path-style URLs (endpoint/bucket/key).
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("true"),
+  // Email: off | log (written to the worker log, nothing sent) | smtp | resend.
+  EMAIL_DRIVER: z.enum(["off", "log", "smtp", "resend"]).default("log"),
+  EMAIL_FROM: z.string().min(3).default("WorkSphere <no-reply@worksphere.test>"),
+  SMTP_URL: z.string().regex(/^smtps?:\/\//, "must start with smtp:// or smtps://").default("smtp://127.0.0.1:1026"),
+  RESEND_API_KEY: z.string().default(""),
+  RESEND_BASE_URL: z.string().url().default("https://api.resend.com"),
+  EMAIL_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).default(10_000),
+  // Signing secret of the email provider's webhook (whsec_...). Empty: the webhook endpoint answers 503.
+  EMAIL_WEBHOOK_SECRET: z.string().default(""),
+  WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  // MCP server for external AI clients, authenticated with personal access tokens.
+  MCP_ENABLED: z.enum(["true", "false"]).default("true"),
+  MCP_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(60),
+  API_TOKEN_MAX_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  // How long after confirming an assistant change it can still be undone.
+  AI_UNDO_MINUTES: z.coerce.number().int().min(0).max(1440).default(60),
 }).superRefine((c, ctx) => {
+  if (c.STORAGE_DRIVER === "s3") {
+    for (const key of ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
+      if (!c[key]) ctx.addIssue({ code: "custom", path: [key], message: "is required when STORAGE_DRIVER=s3" });
+    }
+  }
+  if (c.STORAGE_SIGNING_SECRET && c.STORAGE_SIGNING_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["STORAGE_SIGNING_SECRET"], message: "must be at least 32 characters" });
+  if (c.EMAIL_DRIVER === "resend" && !c.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "is required when EMAIL_DRIVER=resend" });
+  if (c.EMAIL_WEBHOOK_SECRET && !/^whsec_[A-Za-z0-9+/=]{16,}$/.test(c.EMAIL_WEBHOOK_SECRET)) ctx.addIssue({ code: "custom", path: ["EMAIL_WEBHOOK_SECRET"], message: "must look like whsec_<base64>" });
   if (!c.ANALYTICS_URL) return;
   if (c.ANALYTICS_SERVICE_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must be at least 32 characters when ANALYTICS_URL is set" });
   else if (c.ANALYTICS_SERVICE_SECRET === c.JWT_SECRET) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must not be the same as JWT_SECRET" });

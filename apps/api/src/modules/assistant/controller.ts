@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { embedderFromConfig, type Embedder } from "../../ai/embeddings.js";
 import type { SourceType } from "../../ai/knowledge.js";
-import { allowedTools } from "../../ai/tools.js";
+import { allowedTools, inputJsonSchema, outputJsonSchema, TOOL_ERROR_CODES, TOOLS } from "../../ai/tools.js";
 import { enforce } from "../../lib/rate-limit.js";
 import { providerFromConfig, type ChatProvider } from "../../ai/providers.js";
 import { ctxOf } from "../../lib/context.js";
@@ -54,7 +55,7 @@ export const assistantController = (deps: Deps) => ({
       context,
       provider,
       limits: { timeoutMs: deps.config.AI_TIMEOUT_MS, maxOutputTokens: deps.config.AI_MAX_OUTPUT_TOKENS, maxRetries: deps.config.AI_MAX_RETRIES },
-      tools: { allowed: allowedTools(deps.config.AI_TOOLS), proposalTtlMinutes: deps.config.AI_PROPOSAL_TTL_MINUTES },
+      tools: { allowed: allowedTools(deps.config.AI_TOOLS), proposalTtlMinutes: deps.config.AI_PROPOSAL_TTL_MINUTES, webUrl: deps.config.WEB_URL },
       signal: abort.signal,
       logger: deps.logger,
     })) {
@@ -66,6 +67,35 @@ export const assistantController = (deps: Deps) => ({
   confirmAction: async (req: Request<{ id: string }>, res: Response) => {
     service.assertEnabled(deps.config.AI_PROVIDER);
     res.json({ data: await service.confirmAction(ctxOf(req, deps.db), req.params.id, allowedTools(deps.config.AI_TOOLS)) });
+  },
+  undoAction: async (req: Request<{ id: string }>, res: Response) => {
+    service.assertEnabled(deps.config.AI_PROVIDER);
+    res.json({ data: await service.undoAction(ctxOf(req, deps.db), req.params.id, allowedTools(deps.config.AI_TOOLS), deps.config.AI_UNDO_MINUTES) });
+  },
+  /** The tool catalog: what each tool does, its schemas, scope, permission, timeout and error contract. */
+  listTools: async (_req: Request, res: Response) => {
+    const allowed = allowedTools(deps.config.AI_TOOLS);
+    res.json({
+      data: {
+        tools: Object.values(TOOLS).map((t) => ({
+          name: t.name,
+          title: t.title,
+          description: t.description,
+          kind: t.kind,
+          scope: t.scope,
+          permission: t.permission,
+          timeoutMs: t.timeoutMs,
+          enabled: t.kind === "read" || (allowed as string[]).includes(t.name),
+          inputSchema: inputJsonSchema(t, true),
+          outputSchema: outputJsonSchema(t),
+        })),
+        errors: TOOL_ERROR_CODES,
+      },
+    });
+  },
+  listActions: async (req: Request, res: Response) => {
+    const { projectId } = parse(z.object({ projectId: z.string().min(1).max(64).optional() }), req.query);
+    res.json({ data: await service.listActions(ctxOf(req, deps.db), projectId, deps.config.AI_UNDO_MINUTES) });
   },
   rejectAction: async (req: Request<{ id: string }>, res: Response) => {
     res.json({ data: await service.rejectAction(ctxOf(req, deps.db), req.params.id) });

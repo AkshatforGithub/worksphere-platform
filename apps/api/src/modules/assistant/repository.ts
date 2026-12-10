@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, or } from "drizzle-orm";
 import type { Tx } from "../../db/client.js";
-import { assistantActions, assistantAnswers, memberships, users } from "../../db/schema.js";
+import { assistantActions, assistantAnswers } from "../../db/schema.js";
 
 export async function insertAnswer(db: Tx, values: typeof assistantAnswers.$inferInsert) {
   await db.insert(assistantAnswers).values(values);
@@ -37,6 +37,32 @@ export async function decideAction(tx: Tx, id: string, status: "confirmed" | "re
   return row;
 }
 
+export async function markUndone(tx: Tx, id: string) {
+  const [row] = await tx.update(assistantActions).set({ status: "undone", undoneAt: new Date() }).where(eq(assistantActions.id, id)).returning();
+  return row;
+}
+
+/** Proposals still waiting for this person, and their confirmations that can still be undone. */
+export async function listOpenActions(db: Tx, orgId: string, userId: string, projectId: string | undefined, undoMinutes: number) {
+  const now = new Date();
+  return db
+    .select()
+    .from(assistantActions)
+    .where(
+      and(
+        eq(assistantActions.orgId, orgId),
+        eq(assistantActions.proposedFor, userId),
+        projectId ? eq(assistantActions.projectId, projectId) : undefined,
+        or(
+          and(eq(assistantActions.status, "proposed"), gt(assistantActions.expiresAt, now)),
+          and(eq(assistantActions.status, "confirmed"), gt(assistantActions.decidedAt, new Date(now.getTime() - undoMinutes * 60_000))),
+        ),
+      ),
+    )
+    .orderBy(desc(assistantActions.createdAt))
+    .limit(50);
+}
+
 export const actionView = (row: typeof assistantActions.$inferSelect) => ({
   id: row.id,
   tool: row.tool,
@@ -44,16 +70,5 @@ export const actionView = (row: typeof assistantActions.$inferSelect) => ({
   summary: row.summary,
   result: row.result,
   decidedAt: row.decidedAt?.toISOString() ?? null,
+  undoneAt: row.undoneAt?.toISOString() ?? null,
 });
-
-/** Exact (case-insensitive) name match among this organization's members only. */
-export async function findMemberIdByName(db: Tx, orgId: string, name: string) {
-  const rows = await db
-    .select({ id: users.id })
-    .from(users)
-    .innerJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.orgId, orgId)))
-    .where(sql`lower(${users.name}) = lower(${name})`)
-    .limit(2);
-  // Ambiguous names are treated as unknown rather than guessed.
-  return rows.length === 1 ? rows[0].id : null;
-}

@@ -31,6 +31,27 @@ services:
       interval: 5s
       retries: 10
 
+  # S3-compatible object storage for attachments (STORAGE_DRIVER=s3). Console on :9101.
+  objectstore:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: worksphere
+      RUSTFS_SECRET_KEY: worksphere-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9100:9000"
+      - "127.0.0.1:9101:9001"
+    volumes:
+      - objectdata:/data
+
+  # Catches every email sent with EMAIL_DRIVER=smtp; inbox at http://127.0.0.1:8026.
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:1026:1025"
+      - "127.0.0.1:8026:8025"
+
 volumes:
   pgdata:
   redisdata:
+  objectdata:

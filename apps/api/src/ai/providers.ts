@@ -144,6 +144,13 @@ export class FakeProvider implements ChatProvider {
 
   async *stream({ messages, context, signal, tools }: ChatRequest): AsyncIterable<ChatChunk> {
     const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const comment = tools?.some((t) => t.name === "add_comment") ? fakeCommentProposal(question) : null;
+    if (comment) {
+      yield { type: "text", text: `I can post that comment on ${comment.taskKey}. Confirm it to post it under your name.` };
+      yield { type: "tool_call", name: "add_comment", arguments: JSON.stringify(comment) };
+      yield { type: "usage", inputTokens: Math.ceil(context.text.length / 4), outputTokens: 20 };
+      return;
+    }
     const proposal = tools?.some((t) => t.name === "create_task") ? fakeTaskProposal(question) : null;
     if (proposal) {
       yield { type: "text", text: `I can add "${proposal.title}" to ${context.projectName}. Check the details and confirm to create it.` };
@@ -159,6 +166,14 @@ export class FakeProvider implements ChatProvider {
     }
     yield { type: "usage", inputTokens: Math.ceil(context.text.length / 4), outputTokens: Math.ceil(answer.length / 4) };
   }
+}
+
+/** 'Comment on WS-131: "Blocked on the vendor"' → { taskKey: "WS-131", body: "Blocked on the vendor" }. */
+export function fakeCommentProposal(question: string): { taskKey: string; body: string } | null {
+  const m = question.match(/\bcomment\s+(?:on|to)\s+([A-Za-z][A-Za-z0-9]{1,9}-\d{1,6})\s*(?::|saying|that)\s*["“]?([^"”\n]+?)["”]?\s*$/i);
+  if (!m) return null;
+  const body = m[2].trim();
+  return body ? { taskKey: m[1].toUpperCase(), body: body.slice(0, 2000) } : null;
 }
 
 /**

@@ -10,6 +10,7 @@ import type { Db } from "../../db/client.js";
 import { newId } from "../../lib/ids.js";
 import { publish, userChannel } from "../../realtime/hub.js";
 import { jobId, type Queues } from "../queues.js";
+import { queueInvitationEmail, queueNotificationEmails, type MailLinks } from "./email.js";
 
 type EventRow = {
   id: string;
@@ -97,11 +98,23 @@ export async function unreadCount(db: Db, userId: string): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-export async function processEvent(deps: { db: Db; publisher: Redis; queues: Pick<Queues, "events"> }, eventId: string) {
+export async function processEvent(deps: { db: Db; publisher: Redis; queues: Pick<Queues, "events"> & Partial<Pick<Queues, "emails">>; mail?: MailLinks }, eventId: string) {
   const event = await loadEvent(deps.db, eventId);
   // The row can be gone if its project was deleted meanwhile: nothing left to do.
   if (!event) return { skipped: "event not found" };
-  const created = await createNotifications(deps.db, event, recipients(event));
+  const drafts = recipients(event);
+  const created = await createNotifications(deps.db, event, drafts);
+  // Email follows every draft, not just the new rows: on a retry the dedupe keys make it a no-op,
+  // and an email that failed to queue the first time is queued now.
+  const emailDeps = { db: deps.db, queues: deps.queues.emails ? { emails: deps.queues.emails } : undefined, mail: deps.mail };
+  const emailed =
+    event.type === "invitation.created"
+      ? await queueInvitationEmail(emailDeps, event)
+      : await queueNotificationEmails(
+          emailDeps,
+          event.org_id,
+          drafts.map((n) => ({ ...n, projectId: event.project_id, taskId: event.task_id, dedupeKey: `${event.id}:${n.userId}` })),
+        );
   for (const userId of created) {
     await publish(deps.publisher, userChannel(userId), { type: "notification", eventId, unread: await unreadCount(deps.db, userId) }).catch(() => undefined);
   }
@@ -113,5 +126,5 @@ export async function processEvent(deps: { db: Db; publisher: Redis; queues: Pic
       { jobId: jobId("reindex", event.project_id), delay: REINDEX_DELAY_MS, removeOnComplete: true, removeOnFail: true },
     );
   }
-  return { notified: created.length };
+  return { notified: created.length, ...(deps.mail ? { emailed } : {}) };
 }

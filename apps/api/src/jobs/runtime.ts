@@ -19,7 +19,10 @@ import { advanceRun, type AgentDeps } from "../modules/agents/engine.js";
 import { isFinalFailure, recordDeadLetter } from "./dead-letter.js";
 import { OutboxDispatcher } from "./dispatcher.js";
 import { processEvent } from "./processors/events.js";
-import { scanReminders, snapshotHealth } from "./processors/maintenance.js";
+import { cleanupAttachments, scanReminders, snapshotHealth } from "./processors/maintenance.js";
+import { sendEmail } from "./processors/email.js";
+import { emailSenderFromConfig, type EmailSender } from "../integrations/email.js";
+import { storageFromConfig, type ObjectStore } from "../integrations/storage.js";
 import { createQueues, jobId, payloads, QUEUES, type JobName, type QueueName, type Queues } from "./queues.js";
 
 export type RuntimeDeps = {
@@ -32,6 +35,9 @@ export type RuntimeDeps = {
   analytics?: AnalyticsClient;
   embedder?: Embedder;
   agent?: Partial<AgentDeps>;
+  /** Overridable in tests; by default built from config (EMAIL_DRIVER, STORAGE_DRIVER). */
+  emailSender?: EmailSender | null;
+  store?: ObjectStore | null;
   /** Overrides, for tests: replace a processor (e.g. one that always fails). */
   processors?: Partial<Record<JobName, (data: unknown, job: Job) => Promise<unknown>>>;
   schedules?: boolean;
@@ -46,10 +52,17 @@ export async function startRuntime(deps: RuntimeDeps) {
   const embedder = deps.embedder ?? embedderFromConfig(config);
   const agentDeps: AgentDeps = { db, pool: deps.pool, config, logger, queues, publisher: deps.publisher, analytics, ...deps.agent };
 
+  const sender = deps.emailSender !== undefined ? deps.emailSender : emailSenderFromConfig(config, logger);
+  const store = deps.store !== undefined ? deps.store : storageFromConfig(config);
+  // Without a sender nothing is queued, so switching email off doesn't pile up rows.
+  const mail = sender ? { webUrl: config.WEB_URL.replace(/\/+$/, "") } : undefined;
+
   const processors: Record<JobName, (data: never, job: Job) => Promise<unknown>> = {
-    "event.process": (d: { eventId: string }) => processEvent({ db, publisher: deps.publisher, queues }, d.eventId),
+    "event.process": (d: { eventId: string }) => processEvent({ db, publisher: deps.publisher, queues, mail }, d.eventId),
     "knowledge.reindex": (d: { orgId: string; projectId: string }) => indexProject(db, embedder, d.orgId, d.projectId),
-    "reminders.scan": () => scanReminders({ db, publisher: deps.publisher }, today()),
+    "reminders.scan": () => scanReminders({ db, publisher: deps.publisher, queues, mail }, today()),
+    "email.send": (d: { deliveryId: string }) => sendEmail({ db, sender, timeoutMs: config.EMAIL_TIMEOUT_MS, logger }, d.deliveryId),
+    "attachments.cleanup": () => cleanupAttachments({ db, store, logger }),
     "health.snapshot": () => snapshotHealth({ db, analytics, logger }, today()),
     "agent.advance": (d: { runId: string }) => advanceRun(agentDeps, d.runId),
     ...(deps.processors as object),
@@ -88,6 +101,7 @@ export async function startRuntime(deps: RuntimeDeps) {
 
   if (deps.schedules !== false) {
     await queues.maintenance.upsertJobScheduler("reminders", { every: config.REMINDER_EVERY_MINUTES * 60_000 }, { name: "reminders.scan", data: {} });
+    await queues.maintenance.upsertJobScheduler("attachments-cleanup", { every: 3600_000 }, { name: "attachments.cleanup", data: {} });
     await queues.maintenance.upsertJobScheduler("health-snapshot", { pattern: "15 2 * * *", tz: "UTC" }, { name: "health.snapshot", data: {} });
   }
 

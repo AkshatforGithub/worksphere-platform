@@ -11,7 +11,8 @@ export function requestLog(logger: Logger): RequestHandler {
       logger[level]({
         requestId: req.id,
         method: req.method,
-        path: req.baseUrl + req.path,
+        // Calendar feed URLs carry their credential in the path; keep it out of the logs.
+        path: (req.baseUrl + req.path).replace(/\/calendar\/[^/]+$/, "/calendar/[token]"),
         status: res.statusCode,
         durationMs: Math.round(ms),
         userId: req.auth?.id,

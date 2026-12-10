@@ -9,6 +9,7 @@ import type { AnalyticsClient } from "./lib/analytics-client.js";
 import type { Redis } from "ioredis";
 import type { Queues } from "./jobs/queues.js";
 import type { RealtimeHub } from "./realtime/hub.js";
+import type { ObjectStore } from "./integrations/storage.js";
 
 /** The signed-in caller, re-loaded from the database on every request. */
 export type AuthUser = {
@@ -37,6 +38,8 @@ export type Deps = {
   queues?: Queues;
   hub?: RealtimeHub;
   publisher?: Redis;
+  /** Object storage for attachments; null when STORAGE_DRIVER=off. Overridable in tests; by default built from config. */
+  storage?: ObjectStore | null;
   /** Aborted when the process starts shutting down: long-lived streams end so the server can close. */
   stopping?: AbortSignal;
 };

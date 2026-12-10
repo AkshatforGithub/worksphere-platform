@@ -11,11 +11,14 @@ import type { Logger } from "../../lib/logger.js";
 import { newId } from "../../lib/ids.js";
 import { publish, userChannel } from "../../realtime/hub.js";
 import { unreadCount } from "./events.js";
+import { queueNotificationEmails, type MailLinks } from "./email.js";
+import type { Queues } from "../queues.js";
+import type { ObjectStore } from "../../integrations/storage.js";
 
 type DueRow = { id: string; org_id: string; project_id: string; assignee_id: string; due_date: string; task_key: string; title: string; kind: "due_soon" | "overdue" };
 
 /** Tasks due tomorrow, and tasks that became overdue yesterday: one reminder each, ever. */
-export async function scanReminders(deps: { db: Db; publisher?: Redis }, today: string) {
+export async function scanReminders(deps: { db: Db; publisher?: Redis; queues?: Pick<Queues, "emails">; mail?: MailLinks }, today: string) {
   const { rows } = await deps.db.execute<DueRow>(sql`
     select t.id, t.org_id, t.project_id, t.assignee_id, t.due_date::text, p.key || '-' || t.number as task_key, t.title,
            case when t.due_date = ${today}::date + 1 then 'due_soon' else 'overdue' end as kind
@@ -36,6 +39,24 @@ export async function scanReminders(deps: { db: Db; publisher?: Redis }, today: 
       created++;
       touched.add(r.assignee_id);
     }
+  }
+  // Every candidate, not only new reminders: the dedupe key makes repeats a no-op.
+  const byOrg = new Map<string, DueRow[]>();
+  for (const r of rows) byOrg.set(r.org_id, [...(byOrg.get(r.org_id) ?? []), r]);
+  for (const [orgId, list] of byOrg) {
+    await queueNotificationEmails(
+      deps,
+      orgId,
+      list.map((r) => ({
+        userId: r.assignee_id,
+        type: `task.${r.kind}`,
+        title: r.kind === "due_soon" ? `${r.task_key} is due tomorrow` : `${r.task_key} is now overdue`,
+        body: `${r.task_key}: ${r.title}`,
+        projectId: r.project_id,
+        taskId: r.id,
+        dedupeKey: `${r.kind}:${r.id}:${r.due_date}:${r.assignee_id}`,
+      })),
+    );
   }
   if (deps.publisher) {
     for (const userId of touched) await publish(deps.publisher, userChannel(userId), { type: "notification", unread: await unreadCount(deps.db, userId) }).catch(() => undefined);
@@ -73,4 +94,34 @@ export async function snapshotHealth(deps: { db: Db; analytics: AnalyticsClient;
   // Some projects failing makes the job fail, so it is retried (saved ones just upsert again).
   if (failed.length) throw new Error(`health snapshot failed for ${failed.length} of ${rows.length} projects`);
   return { saved };
+}
+
+/**
+ * Removes stored files nobody can reach any more: attachments deleted over a
+ * day ago, uploads that were never finished, and rejected uploads. Marks each
+ * as purged, so a repeat run skips it; removing a missing object is fine.
+ */
+export async function cleanupAttachments(deps: { db: Db; store: ObjectStore | null; logger: Logger }) {
+  if (!deps.store) return { skipped: "storage is switched off" };
+  const { rows } = await deps.db.execute<{ id: string; storage_key: string }>(sql`
+    select id, storage_key from attachments
+     where purged_at is null
+       and ((deleted_at is not null and deleted_at < now() - interval '1 day')
+            or (status = 'pending' and created_at < now() - interval '1 day')
+            or status = 'rejected')
+     order by created_at limit 500`);
+  let purged = 0;
+  const failed: string[] = [];
+  for (const r of rows) {
+    try {
+      await deps.store.remove(r.storage_key);
+      await deps.db.execute(sql`update attachments set purged_at = now() where id = ${r.id}`);
+      purged++;
+    } catch (err) {
+      failed.push(r.id);
+      deps.logger.warn({ attachmentId: r.id, err: (err as Error).message }, "attachment purge failed");
+    }
+  }
+  if (failed.length) throw new Error(`could not purge ${failed.length} of ${rows.length} attachments`);
+  return { purged };
 }

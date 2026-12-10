@@ -23,6 +23,9 @@ __pycache__/
 .env.*
 !.env.example
 
+# local object storage (STORAGE_DRIVER=local)
+.data/
+
 # test artifacts
 playwright-report/
 test-results/

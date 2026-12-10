@@ -9,5 +9,8 @@ export function assistantRoutes(deps: Deps): Router {
     .post("/projects/:projectId/assistant/answers", requireOrg(), c.ask)
     .post("/assistant/answers/:id/feedback", requireOrg(), c.feedback)
     .post("/assistant/actions/:id/confirm", requireOrg(), c.confirmAction)
-    .post("/assistant/actions/:id/reject", requireOrg(), c.rejectAction);
+    .post("/assistant/actions/:id/reject", requireOrg(), c.rejectAction)
+    .post("/assistant/actions/:id/undo", requireOrg(), c.undoAction)
+    .get("/assistant/actions", requireOrg(), c.listActions)
+    .get("/assistant/tools", requireOrg(), c.listTools);
 }

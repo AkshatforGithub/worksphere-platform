@@ -8,7 +8,7 @@ import type { Redis } from "ioredis";
 import { z } from "zod";
 import type { Config } from "../config.js";
 
-export const QUEUES = { events: "events", maintenance: "maintenance", agents: "agents" } as const;
+export const QUEUES = { events: "events", maintenance: "maintenance", agents: "agents", emails: "emails" } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 export const payloads = {
@@ -17,6 +17,8 @@ export const payloads = {
   "reminders.scan": z.object({}).passthrough(),
   "health.snapshot": z.object({}).passthrough(),
   "agent.advance": z.object({ runId: z.string().min(1) }),
+  "email.send": z.object({ deliveryId: z.string().min(1) }),
+  "attachments.cleanup": z.object({}).passthrough(),
 } as const;
 export type JobName = keyof typeof payloads;
 
@@ -34,7 +36,7 @@ export type Queues = Record<QueueName, Queue> & { close(): Promise<void> };
 
 export function createQueues(connection: Redis, config: Pick<Config, "QUEUE_PREFIX" | "JOB_ATTEMPTS" | "JOB_BACKOFF_MS">): Queues {
   const make = (name: QueueName) => new Queue(name, { connection, prefix: config.QUEUE_PREFIX, defaultJobOptions: defaultJobOptions(config) });
-  const queues = { events: make("events"), maintenance: make("maintenance"), agents: make("agents") };
+  const queues = { events: make("events"), maintenance: make("maintenance"), agents: make("agents"), emails: make("emails") };
   return { ...queues, close: async () => void (await Promise.all(Object.values(queues).map((q) => q.close()))) };
 }
 
@@ -45,6 +47,8 @@ export const QUEUE_OF: Record<JobName, QueueName> = {
   "reminders.scan": "maintenance",
   "health.snapshot": "maintenance",
   "agent.advance": "agents",
+  "email.send": "emails",
+  "attachments.cleanup": "maintenance",
 };
 
 /** BullMQ job ids may not contain ":" in some commands; keep ids to a safe alphabet. */

@@ -50,6 +50,13 @@
       "when": 1796903545890,
       "tag": "0006_realtime_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796917032004,
+      "tag": "0007_integrations",
+      "breakpoints": true
     }
   ]
 }

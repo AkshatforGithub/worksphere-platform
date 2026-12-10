@@ -24,17 +24,27 @@ import { eventRoutes } from "./modules/events/routes.js";
 import { jobRoutes } from "./modules/jobs/routes.js";
 import { notificationRoutes } from "./modules/notifications/routes.js";
 import type { Deps } from "./types.js";
+import { LocalStore, storageFromConfig } from "./integrations/storage.js";
+import { attachmentRoutes } from "./modules/attachments/routes.js";
+import { localStorageRoutes } from "./modules/attachments/local-routes.js";
+import { calendarRoutes } from "./modules/calendar/routes.js";
+import { integrationRoutes } from "./modules/integrations/routes.js";
+import { mcpRoutes } from "./modules/mcp/server.js";
+import { webhookRoutes } from "./modules/webhooks/routes.js";
 
 export function createApp(deps: Deps): Express {
   const app = express();
   app.disable("x-powered-by");
   // Which proxies may set X-Forwarded-For; by default only local ones (the web server).
   app.set("trust proxy", /^\d+$/.test(deps.config.TRUST_PROXY) ? Number(deps.config.TRUST_PROXY) : deps.config.TRUST_PROXY.split(",").map((s) => s.trim()));
-  deps = { ...deps, rateLimiter: deps.rateLimiter ?? new MemoryRateLimiter() };
+  deps = { ...deps, rateLimiter: deps.rateLimiter ?? new MemoryRateLimiter(), storage: deps.storage !== undefined ? deps.storage : storageFromConfig(deps.config) };
   app.use(helmet());
   app.use(requestId);
   app.use(requestLog(deps.logger));
   app.use(cors(deps.config.CORS_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)));
+  // Raw bodies, before the JSON parser: signed uploads (local storage) and signed webhooks.
+  if (deps.storage instanceof LocalStore) app.use("/storage/local", localStorageRoutes(deps.storage, deps.config.ATTACHMENT_MAX_BYTES));
+  app.use("/api/v1", webhookRoutes(deps));
   app.use(express.json({ limit: "100kb" }));
 
   // Liveness: the process is up. Readiness: it can reach the database.
@@ -50,8 +60,11 @@ export function createApp(deps: Deps): Express {
 
   const v1 = Router();
   v1.use(publicAuthRoutes(deps));
+  // Authenticated by their own credentials: a calendar link, a personal access token.
+  v1.use(calendarRoutes(deps));
+  v1.use(mcpRoutes(deps));
   v1.use(authenticate(deps));
-  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes, eventRoutes, notificationRoutes, jobRoutes, agentRoutes]) {
+  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, attachmentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes, eventRoutes, notificationRoutes, jobRoutes, agentRoutes, integrationRoutes]) {
     v1.use(routes(deps));
   }
   app.use("/api/v1", v1);
@@ -68,7 +81,7 @@ function cors(origins: string[]): express.RequestHandler {
     if (origin && origins.includes(origin)) {
       res.setHeader("access-control-allow-origin", origin);
       res.setHeader("vary", "Origin");
-      res.setHeader("access-control-allow-headers", "authorization, content-type, x-request-id");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, x-request-id, mcp-protocol-version");
       res.setHeader("access-control-allow-methods", "GET, POST, PATCH, PUT, DELETE");
       res.setHeader("access-control-expose-headers", "x-request-id, location");
     }

@@ -16,7 +16,7 @@ export const { db, pool } = createDb(config.DATABASE_URL);
 export const logger = createLogger("silent");
 
 export function makeApp(
-  overrides: { createChatProvider?: () => ChatProvider; createEmbedder?: () => Embedder; config?: Partial<typeof config> } & Partial<Pick<Deps, "queues" | "hub" | "publisher" | "stopping">> = {},
+  overrides: { createChatProvider?: () => ChatProvider; createEmbedder?: () => Embedder; config?: Partial<typeof config> } & Partial<Pick<Deps, "queues" | "hub" | "publisher" | "stopping" | "storage" | "rateLimiter">> = {},
 ) {
   const { config: configOverrides, ...rest } = overrides;
   return createApp({ db, logger, config: { ...config, ...configOverrides }, ...rest });

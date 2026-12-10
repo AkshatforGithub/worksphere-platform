@@ -9,19 +9,18 @@ import type { Embedder } from "../../ai/embeddings.js";
 import { indexProject, retrieve, type SourceType } from "../../ai/knowledge.js";
 import { ACTIVE_ASSISTANT_PROMPT, PROMPTS } from "../../ai/prompts/index.js";
 import { ProviderError, type ChatProvider } from "../../ai/providers.js";
-import { z } from "zod";
 import { redactText, StreamRedactor } from "../../ai/safety.js";
-import { createTaskArgs, isToolName, TOOLS, type ToolName } from "../../ai/tools.js";
+import { isToolName, toolSpec, TOOLS, type ToolName, type WriteTool } from "../../ai/tools.js";
+import { recordInvocation } from "../../ai/tool-runner.js";
 import type { Db } from "../../db/client.js";
 import { auditFor } from "../../lib/audit.js";
 import { AppError, conflict, forbidden, notFound } from "../../lib/errors.js";
 import { can } from "../../lib/permissions.js";
-import { createTaskBody } from "../tasks/schemas.js";
 import { newId } from "../../lib/ids.js";
 import type { Logger } from "../../lib/logger.js";
 import type { Ctx } from "../../types.js";
 import { getProject } from "../projects/service.js";
-import { createTask, listProjectTasks } from "../tasks/service.js";
+import { listProjectTasks } from "../tasks/service.js";
 import * as repo from "./repository.js";
 import type { AskBody, StreamEvent } from "./schemas.js";
 
@@ -68,7 +67,7 @@ async function findNotes(ctx: Ctx, projectId: string, body: AskBody, { embedder,
   }
 }
 
-export type ToolPolicy = { allowed: ToolName[]; proposalTtlMinutes: number };
+export type ToolPolicy = { allowed: ToolName[]; proposalTtlMinutes: number; webUrl?: string };
 
 export async function* streamAnswer(
   ctx: Ctx,
@@ -138,7 +137,7 @@ export async function* streamAnswer(
           context,
           maxOutputTokens: limits.maxOutputTokens,
           signal: combined,
-          tools: tools.allowed.map((name) => TOOLS[name].spec),
+          tools: tools.allowed.map((name) => toolSpec(TOOLS[name])),
         })) {
           if (combined.aborted) break;
           if (chunk.type === "usage") usage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
@@ -220,58 +219,89 @@ type Review = { ok: true; args: Record<string, unknown>; summary: string } | { o
 
 /**
  * Decides whether a tool call from the model may become a proposal. The model's
- * output is untrusted: the tool must be allowlisted, the arguments must match
- * the schema, the asker must hold the permission, and one proposal per answer.
+ * output is untrusted: the tool must be an allowlisted write tool, the asker
+ * must hold its permission, the arguments must match its schema and resolve
+ * inside this project, and there is one proposal per answer.
  */
 async function reviewToolCall(ctx: Ctx, call: { name: string; arguments: string }, policy: ToolPolicy & { projectId: string; alreadyProposed: number }): Promise<Review> {
-  if (!isToolName(call.name) || !policy.allowed.includes(call.name)) return { ok: false, reason: "not_allowed" };
-  if (policy.alreadyProposed >= 1) return { ok: false, reason: "too_many" };
-  const tool = TOOLS[call.name];
-  if (!can(ctx.user.role, tool.permission)) return { ok: false, reason: "not_permitted" };
-  let raw: unknown;
-  try {
-    raw = JSON.parse(call.arguments || "{}");
-  } catch {
-    return { ok: false, reason: "invalid_arguments" };
-  }
-  const parsed = tool.args.safeParse(raw);
-  if (!parsed.success) return { ok: false, reason: "invalid_arguments" };
-  const args = { ...parsed.data, title: redactText(parsed.data.title).text, description: parsed.data.description ? redactText(parsed.data.description).text : undefined };
-
-  // Names, not ids, come from the model; resolve them to a member of this organization only.
-  let assigneeId: string | null = null;
-  let summary = tool.summarize(args);
-  if (args.assigneeName) {
-    assigneeId = await repo.findMemberIdByName(ctx.db, ctx.user.orgId, args.assigneeName);
-    if (!assigneeId) summary += ` (no member named ${args.assigneeName}, so unassigned)`;
-  }
-  return { ok: true, args: { ...args, assigneeId }, summary };
+  const started = Date.now();
+  const review = await (async (): Promise<Review> => {
+    if (!isToolName(call.name) || !policy.allowed.includes(call.name) || TOOLS[call.name].kind !== "write") return { ok: false, reason: "not_allowed" };
+    if (policy.alreadyProposed >= 1) return { ok: false, reason: "too_many" };
+    const tool = TOOLS[call.name] as WriteTool;
+    if (tool.permission && !can(ctx.user.role, tool.permission)) return { ok: false, reason: "not_permitted" };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(call.arguments || "{}");
+    } catch {
+      return { ok: false, reason: "invalid_arguments" };
+    }
+    const parsed = tool.input.safeParse(raw);
+    if (!parsed.success) return { ok: false, reason: "invalid_arguments" };
+    try {
+      return { ok: true, ...(await tool.prepare({ ...ctx, embedder: null, webUrl: policy.webUrl ?? "" }, parsed.data, policy.projectId)) };
+    } catch (err) {
+      // e.g. a task key that isn't in this project: the call is refused, not guessed.
+      if (err instanceof AppError && (err.code === "NOT_FOUND" || err.code === "VALIDATION")) return { ok: false, reason: "invalid_arguments" };
+      throw err;
+    }
+  })();
+  const kind = isToolName(call.name) ? TOOLS[call.name].kind : "write";
+  await recordInvocation(ctx.db, { ...ctx, embedder: null, webUrl: "" }, { tool: call.name, kind, channel: "assistant", outcome: review.ok ? "ok" : "error", errorCode: review.ok ? undefined : review.reason.toUpperCase(), ms: Date.now() - started });
+  return review;
 }
+
+const writeTool = (name: string, allowed: ToolName[]) => {
+  if (!isToolName(name) || !allowed.includes(name) || TOOLS[name].kind !== "write") throw forbidden("The assistant can no longer make this change.");
+  return TOOLS[name] as WriteTool;
+};
 
 /**
  * The asker confirms a proposal. Runs as them, with today's permissions, in one
  * transaction with the row locked: a double click or a retry returns the same
- * result instead of creating a second task.
+ * result instead of making the change twice.
  */
 export async function confirmAction(ctx: Ctx, id: string, allowed: ToolName[]) {
   return ctx.db.transaction(async (tx) => {
     const row = await repo.lockAction(tx, ctx.user.orgId, ctx.user.id, id);
     if (!row) throw notFound("Proposal");
     if (row.status === "confirmed") return repo.actionView(row);
-    if (row.status !== "proposed") throw conflict(`This proposal was already ${row.status === "rejected" ? "dismissed" : "blocked"}.`);
+    if (row.status !== "proposed") throw conflict(`This proposal was already ${row.status === "rejected" ? "dismissed" : row.status}.`);
     if (row.expiresAt.getTime() <= Date.now()) throw conflict("This proposal has expired. Ask the assistant again.");
-    if (!isToolName(row.tool) || !allowed.includes(row.tool)) throw forbidden("The assistant can no longer make this change.");
-    if (!can(ctx.user.role, TOOLS[row.tool].permission)) throw forbidden();
-
-    const a = createTaskArgs.extend({ assigneeId: z.string().nullable() }).parse(row.args);
-    const input = createTaskBody.parse({ title: a.title, description: a.description ?? "", priority: a.priority ?? "medium", dueDate: a.dueDate ?? null, assigneeId: a.assigneeId });
-    // Same rules as creating the task by hand: project access, assignee membership, permissions.
-    const task = await createTask({ ...ctx, db: tx as unknown as Db }, row.projectId, input);
-    const result = { taskId: task.id, key: task.key };
+    const tool = writeTool(row.tool, allowed);
+    if (tool.permission && !can(ctx.user.role, tool.permission)) throw forbidden();
+    // Same services and rules as doing it by hand: project access, membership, permissions, activity.
+    const result = await tool.execute({ ...ctx, db: tx as unknown as Db }, row.args, row.projectId, row.id);
     const updated = await repo.decideAction(tx, id, "confirmed", ctx.user.id, result);
-    await auditFor(ctx)(tx, { action: "assistant.action_confirmed", entityType: "assistant_action", entityId: id, before: { tool: row.tool, proposal: row.args }, after: result });
+    await auditFor(ctx)(tx, { action: "assistant.action_confirmed", entityType: "assistant_action", entityId: id, before: { tool: row.tool, source: row.source, proposal: row.args }, after: result });
     return repo.actionView(updated);
   });
+}
+
+/**
+ * Compensating action: the person who confirmed a change takes it back within
+ * AI_UNDO_MINUTES. Refused (409) when someone has built on the change since,
+ * e.g. the created task was edited. Audited like the confirmation.
+ */
+export async function undoAction(ctx: Ctx, id: string, allowed: ToolName[], undoMinutes: number) {
+  return ctx.db.transaction(async (tx) => {
+    const row = await repo.lockAction(tx, ctx.user.orgId, ctx.user.id, id);
+    if (!row) throw notFound("Proposal");
+    if (row.status === "undone") return repo.actionView(row);
+    if (row.status !== "confirmed" || !row.result) throw conflict("Only a confirmed change can be undone.");
+    if (!row.decidedAt || row.decidedAt.getTime() + undoMinutes * 60_000 <= Date.now()) throw conflict("It's too late to undo this change from here. Change it by hand instead.");
+    const tool = writeTool(row.tool, allowed);
+    await tool.undo({ ...ctx, db: tx as unknown as Db }, row.result);
+    const updated = await repo.markUndone(tx, id);
+    await auditFor(ctx)(tx, { action: "assistant.action_undone", entityType: "assistant_action", entityId: id, before: { tool: row.tool, result: row.result } });
+    return repo.actionView(updated);
+  });
+}
+
+/** The caller's open proposals and recent confirmations (still undoable), for one project or all. */
+export async function listActions(ctx: Ctx, projectId: string | undefined, undoMinutes: number) {
+  const rows = await repo.listOpenActions(ctx.db, ctx.user.orgId, ctx.user.id, projectId, undoMinutes);
+  return rows.map((r) => ({ ...repo.actionView(r), projectId: r.projectId, source: r.source, expiresAt: r.expiresAt.toISOString(), createdAt: r.createdAt.toISOString(), undoUntil: r.status === "confirmed" && r.decidedAt ? new Date(r.decidedAt.getTime() + undoMinutes * 60_000).toISOString() : null }));
 }
 
 export async function rejectAction(ctx: Ctx, id: string) {
