@@ -1,167 +1,120 @@
 // @vitest-environment node
 /**
- * Server actions run for real here (session verification, permission checks,
- * validation, mock store). Only the Next.js cookie jar and redirect are faked.
+ * Server actions run for real (input checks, session lookup, API calls, error
+ * mapping). The API is faked with fixed replies; its own rules are tested in apps/api.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiError, fakeApi } from "../../tests/helpers/fake-api";
 import { getCookie, RedirectError, signInAs, signOut } from "../../tests/helpers/next-mocks";
 import { assistantFeedbackAction, createProjectAction, inviteMemberAction, signInAction, signOutAction } from "./actions";
-import { db, resetMockDb } from "./mock/db";
 
 vi.mock("next/headers", async () => (await import("../../tests/helpers/next-mocks")).headersMock);
 vi.mock("next/navigation", async () => (await import("../../tests/helpers/next-mocks")).navigationMock);
 
-const validProject = { name: "Mobile app", key: "mob", description: "", dueDate: "2027-04-01" };
+beforeEach(() => signOut());
+afterEach(() => vi.unstubAllGlobals());
 
-beforeEach(() => {
-  resetMockDb();
-  signOut();
+const session = (role: string, orgId: string | null) => ({
+  status: 201,
+  body: { data: { token: "tok.sig", expiresAt: "2099-01-01T00:00:00.000Z", user: { id: "u", role, orgId } } },
+});
+
+describe("signInAction", () => {
+  it("stores the API's token and sends the user to their home page (success path)", async () => {
+    const api = fakeApi({ "POST /auth/demo-session": () => session("project_manager", "org_acme") });
+    expect(await signInAction({ email: " PM@Acme.test " })).toEqual({ ok: true, data: { redirectTo: "/dashboard" } });
+    expect(api.calls[0]).toMatchObject({ method: "POST", path: "/auth/demo-session", body: { email: "pm@acme.test" } });
+    expect(getCookie()).toBe("tok.sig");
+  });
+
+  it("honours a safe next path only when the role may open it", async () => {
+    fakeApi({ "POST /auth/demo-session": () => session("member", "org_acme") });
+    expect(await signInAction({ email: "member@acme.test" }, "/projects/p_platform")).toMatchObject({ data: { redirectTo: "/projects/p_platform" } });
+    expect(await signInAction({ email: "member@acme.test" }, "/admin")).toMatchObject({ data: { redirectTo: "/dashboard" } });
+    expect(await signInAction({ email: "member@acme.test" }, "//evil.example")).toMatchObject({ data: { redirectTo: "/dashboard" } });
+  });
+
+  it("rejects a malformed email without calling the API (invalid input)", async () => {
+    const api = fakeApi();
+    expect(await signInAction({ email: "nope" })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { email: expect.any(String) } });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("passes on the API's refusal and a safe message when the API is down (failure path)", async () => {
+    fakeApi({ "POST /auth/demo-session": () => apiError(401, "UNAUTHENTICATED", "We couldn't sign you in with that email.") });
+    expect(await signInAction({ email: "ghost@acme.test" })).toEqual({ ok: false, code: "UNAUTHENTICATED", message: "We couldn't sign you in with that email." });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed: ECONNREFUSED 127.0.0.1:4000")));
+    const down = await signInAction({ email: "pm@acme.test" });
+    expect(down).toMatchObject({ ok: false, code: "INTERNAL" });
+    expect(JSON.stringify(down)).not.toContain("ECONNREFUSED");
+  });
+});
+
+describe("signOutAction", () => {
+  it("clears the cookie and goes to /login", async () => {
+    await signInAs("u_member");
+    await expect(signOutAction()).rejects.toEqual(new RedirectError("/login"));
+    expect(getCookie()).toBeUndefined();
+  });
 });
 
 describe("createProjectAction", () => {
-  it("creates a project in the caller's organization (success path)", async () => {
+  const valid = { name: "Mobile app", key: "mob", description: "", dueDate: "" };
+
+  it("creates the project through the API as the signed-in user", async () => {
     await signInAs("u_pm");
-    const result = await createProjectAction(validProject);
-    expect(result.ok).toBe(true);
-    const created = db.projects.find((p) => p.key === "MOB");
-    expect(created).toMatchObject({ orgId: "org_acme", name: "Mobile app", createdBy: "u_pm", dueDate: "2027-04-01" });
+    const api = fakeApi({ "POST /projects": () => ({ status: 201, body: { data: { id: "prj_1" } } }) });
+    expect(await createProjectAction(valid)).toEqual({ ok: true, data: { id: "prj_1" } });
+    expect(api.calls[0]).toMatchObject({ body: { name: "Mobile app", key: "MOB", description: "", dueDate: null }, token: expect.stringContaining(".") });
   });
 
-  it("refuses a member even though the request is well-formed (authorization)", async () => {
+  it("maps the API's field errors and conflicts onto the form", async () => {
+    await signInAs("u_pm");
+    fakeApi({ "POST /projects": () => apiError(409, "CONFLICT", "A project with key MOB already exists.", { key: "This key is already in use" }) });
+    expect(await createProjectAction(valid)).toEqual({ ok: false, code: "CONFLICT", message: "A project with key MOB already exists.", fieldErrors: { key: "This key is already in use" } });
+  });
+
+  it("passes on a refusal from the API (authorization)", async () => {
     await signInAs("u_member");
-    const result = await createProjectAction(validProject);
-    expect(result).toMatchObject({ ok: false, code: "FORBIDDEN" });
-    expect(db.projects.some((p) => p.key === "MOB")).toBe(false);
+    fakeApi({ "POST /projects": () => apiError(403, "FORBIDDEN", "You don't have permission to create projects.") });
+    expect(await createProjectAction(valid)).toMatchObject({ ok: false, code: "FORBIDDEN" });
   });
 
-  it("refuses an anonymous caller", async () => {
-    const result = await createProjectAction(validProject);
-    expect(result).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
-  });
-
-  it("returns field errors for invalid input (validation)", async () => {
-    await signInAs("u_owner");
-    const result = await createProjectAction({ name: "x", key: "toolongkey1", dueDate: "2026-13-45" });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.code).toBe("VALIDATION");
-    expect(Object.keys(result.fieldErrors ?? {}).sort()).toEqual(["dueDate", "key", "name"]);
-  });
-
-  it("treats empty optional fields sent as null/undefined as 'not set'", async () => {
+  it("refuses anonymous callers and invalid input before calling the API", async () => {
+    const api = fakeApi();
+    expect(await createProjectAction(valid)).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
     await signInAs("u_pm");
-    const result = await createProjectAction({ name: "No date project", key: "NDP", description: null, dueDate: null });
-    expect(result.ok).toBe(true);
-    expect(db.projects.find((p) => p.key === "NDP")).toMatchObject({ description: "", dueDate: null });
-    await expect(createProjectAction({ name: "Bare minimum", key: "BARE" })).resolves.toMatchObject({ ok: true });
+    expect(await createProjectAction({ ...valid, key: "1" })).toMatchObject({ ok: false, code: "VALIDATION" });
+    expect(api.calls).toEqual([]);
   });
 
-  it("rejects a non-object payload without crashing", async () => {
-    await signInAs("u_owner");
-    await expect(createProjectAction("DROP TABLE projects")).resolves.toMatchObject({ ok: false, code: "VALIDATION" });
-  });
-
-  it("reports a duplicate key as a conflict (failure path)", async () => {
-    await signInAs("u_owner");
-    const result = await createProjectAction({ ...validProject, key: "WS" });
-    expect(result).toMatchObject({ ok: false, code: "CONFLICT", fieldErrors: { key: "This key is already in use" } });
-  });
-
-  it("allows the same key in a different organization (keys are unique per tenant)", async () => {
-    await signInAs("u_gowner");
-    const result = await createProjectAction({ ...validProject, key: "WS" });
-    expect(result.ok).toBe(true);
+  it("hides unexpected server errors", async () => {
+    await signInAs("u_pm");
+    fakeApi({ "POST /projects": () => apiError(500, "INTERNAL", "relation \"projects\" does not exist") });
+    expect(await createProjectAction(valid)).toEqual({ ok: false, code: "INTERNAL", message: "Something went wrong. Try again." });
   });
 });
 
 describe("inviteMemberAction", () => {
-  it("records an invitation for an owner", async () => {
+  it("records an invitation through the API", async () => {
     await signInAs("u_owner");
-    const result = await inviteMemberAction({ email: "  New.Person@Acme.test ", role: "member" });
-    expect(result).toEqual({ ok: true, data: { email: "new.person@acme.test" } });
-    expect(db.invitations).toHaveLength(1);
-    expect(db.invitations[0]).toMatchObject({ orgId: "org_acme", role: "member", invitedBy: "u_owner" });
+    const api = fakeApi({ "POST /invitations": () => ({ status: 201, body: { data: { id: "inv_1" } } }) });
+    expect(await inviteMemberAction({ email: "New@Acme.test", role: "member" })).toEqual({ ok: true, data: { email: "new@acme.test" } });
+    expect(api.calls[0].body).toEqual({ email: "new@acme.test", role: "member" });
   });
 
-  it("refuses project managers", async () => {
-    await signInAs("u_pm");
-    await expect(inviteMemberAction({ email: "a@b.test", role: "member" })).resolves.toMatchObject({ code: "FORBIDDEN" });
-  });
-
-  it("does not let an owner invite someone as owner or platform admin", async () => {
+  it("rejects an owner role in the form", async () => {
     await signInAs("u_owner");
-    for (const role of ["org_owner", "platform_admin"]) {
-      const result = await inviteMemberAction({ email: "boss@acme.test", role });
-      expect(result).toMatchObject({ ok: false, code: "VALIDATION" });
-    }
-  });
-
-  it("rejects duplicates: existing members and repeat invitations", async () => {
-    await signInAs("u_owner");
-    await expect(inviteMemberAction({ email: "member@acme.test", role: "member" })).resolves.toMatchObject({ code: "CONFLICT" });
-    await inviteMemberAction({ email: "x@acme.test", role: "member" });
-    await expect(inviteMemberAction({ email: "X@acme.test", role: "member" })).resolves.toMatchObject({ code: "CONFLICT" });
-  });
-});
-
-describe("signInAction / signOutAction (mock auth)", () => {
-  it("issues a session and sends the user home", async () => {
-    const result = await signInAction({ email: "pm@acme.test" });
-    expect(result).toEqual({ ok: true, data: { redirectTo: "/dashboard" } });
-    expect(getCookie()).toBeTruthy();
-  });
-
-  it("honours a safe `next` the role can open, ignores others", async () => {
-    await expect(signInAction({ email: "pm@acme.test" }, "/projects/p_platform")).resolves.toMatchObject({
-      data: { redirectTo: "/projects/p_platform" },
-    });
-    await expect(signInAction({ email: "member@acme.test" }, "/admin")).resolves.toMatchObject({
-      data: { redirectTo: "/dashboard" },
-    });
-    await expect(signInAction({ email: "pm@acme.test" }, "//evil.example")).resolves.toMatchObject({
-      data: { redirectTo: "/dashboard" },
-    });
-  });
-
-  it("gives the same generic error for unknown accounts", async () => {
-    await expect(signInAction({ email: "nobody@nowhere.test" })).resolves.toEqual({
-      ok: false,
-      code: "UNAUTHENTICATED",
-      message: "We couldn't sign you in with that email.",
-    });
-    expect(getCookie()).toBeUndefined();
-  });
-
-  it("validates the email format", async () => {
-    await expect(signInAction({ email: "not-an-email" })).resolves.toMatchObject({ code: "VALIDATION" });
-  });
-
-  it("clears the session on sign-out", async () => {
-    await signInAs("u_member");
-    await expect(signOutAction()).rejects.toThrow(RedirectError);
-    expect(getCookie()).toBeUndefined();
+    expect(await inviteMemberAction({ email: "x@acme.test", role: "org_owner" })).toMatchObject({ ok: false, code: "VALIDATION" });
   });
 });
 
 describe("assistantFeedbackAction", () => {
-  const answer = (userId: string, orgId = "org_acme") => ({
-    id: `ans_${userId}`, orgId, projectId: "p_platform", userId, provider: "fake", model: "fake-fixture",
-    promptVersion: "assistant.v1", status: "completed" as const, latencyMs: 5, createdAt: "2026-12-10T00:00:00Z", feedback: null,
-  });
-
-  it("stores a rating and a correction on the caller's own answer", async () => {
-    db.assistantAnswers.push(answer("u_member"));
+  it("sends the rating and correction for the answer", async () => {
     await signInAs("u_member");
-    const result = await assistantFeedbackAction({ answerId: "ans_u_member", rating: "down", correction: "  Two are overdue.  " });
-    expect(result).toEqual({ ok: true, data: { rating: "down", correction: "Two are overdue." } });
-    expect(db.assistantAnswers[0].feedback).toMatchObject({ rating: "down", correction: "Two are overdue." });
-  });
-
-  it("can't rate someone else's answer", async () => {
-    db.assistantAnswers.push(answer("u_pm"));
-    await signInAs("u_member");
-    expect(await assistantFeedbackAction({ answerId: "ans_u_pm", rating: "up" })).toMatchObject({ ok: false, code: "NOT_FOUND" });
-    expect(db.assistantAnswers[0].feedback).toBeNull();
+    const api = fakeApi({ "POST /assistant/answers/ans_1/feedback": () => ({ body: { data: { rating: "down", correction: "Two" } } }) });
+    expect(await assistantFeedbackAction({ answerId: "ans_1", rating: "down", correction: "Two" })).toEqual({ ok: true, data: { rating: "down", correction: "Two" } });
+    expect(api.calls[0].body).toEqual({ rating: "down", correction: "Two" });
   });
 
   it("rejects an unknown rating", async () => {

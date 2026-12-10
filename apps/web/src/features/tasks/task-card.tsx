@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/feedback";
-import type { TaskView } from "@/server/data/workspace";
+import type { TaskView } from "@/server/api/types";
 
 export const STATUS_COLUMNS = [
   { status: "todo", label: "to do" },

@@ -1,11 +1,11 @@
 /** Client side of the assistant's NDJSON stream. */
-import type { AssistantSource } from "@/server/ai/context";
+import type { AssistantSource } from "./types";
 
 export type StreamEvent =
   | { type: "meta"; answerId: string; sources: AssistantSource[]; model: string; provider: string; promptVersion: string }
   | { type: "delta"; text: string }
-  | { type: "done" }
-  | { type: "error"; message: string };
+  | { type: "done"; citations?: string[]; unknownKeys?: string[] }
+  | { type: "error"; code?: string; message: string };
 
 export const NETWORK_MESSAGE = "We couldn't reach the assistant. Check your connection and try again.";
 
@@ -31,7 +31,8 @@ export async function* askAssistant(
     let message = NETWORK_MESSAGE;
     try {
       const data = await res.json();
-      const fieldMessage = data?.error?.fieldErrors ? Object.values(data.error.fieldErrors)[0] : null;
+      const fields = data?.error?.details ?? data?.error?.fieldErrors;
+      const fieldMessage = fields ? Object.values(fields)[0] : null;
       message = (typeof fieldMessage === "string" && fieldMessage) || data?.error?.message || message;
     } catch {
       /* keep the generic message */

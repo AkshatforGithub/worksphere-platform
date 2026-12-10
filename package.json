@@ -2,7 +2,7 @@
   "name": "worksphere",
   "version": "0.1.0",
   "private": true,
-  "description": "WorkSphere — multi-tenant project management & workflow automation platform",
+  "description": "WorkSphere \u2014 multi-tenant project management & workflow automation platform",
   "workspaces": [
     "apps/*"
   ],
@@ -10,10 +10,15 @@
     "node": ">=24"
   },
   "scripts": {
+    "db:up": "docker compose -f docker-compose.dev.yml -p worksphere up -d",
+    "db:down": "docker compose -f docker-compose.dev.yml -p worksphere down",
+    "db:migrate": "npm run db:migrate -w api",
+    "db:seed": "npm run db:seed -w api",
     "dev": "npm run dev -w web",
-    "build": "npm run build -w web",
-    "lint": "npm run lint -w web",
-    "typecheck": "npm run typecheck -w web",
-    "test": "npm run test -w web"
+    "dev:api": "npm run dev -w api",
+    "build": "npm run build -w api && npm run build -w web",
+    "lint": "npm run lint -w api && npm run lint -w web",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
+    "test": "npm run test -w api && npm run test -w web"
   }
 }

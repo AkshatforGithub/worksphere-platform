@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/lib/action-result";
-import type { AssistantSource } from "@/server/ai/context";
+import type { AssistantSource } from "./types";
 import { askAssistant, splitCitations } from "./stream";
 
 type Feedback = { rating: "up" | "down"; correction: string | null };

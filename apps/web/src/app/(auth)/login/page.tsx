@@ -5,7 +5,8 @@ import { Badge, Card, Skeleton } from "@/components/ui/feedback";
 import { LoginForm } from "@/features/auth/login-form";
 import { safeNextPath } from "@/lib/auth/access";
 import { ROLE_LABELS } from "@/lib/auth/roles";
-import { db } from "@/server/mock/db";
+import type { Role } from "@/lib/auth/roles";
+import { api } from "@/server/api/client";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -34,6 +35,8 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 async function LoginFormWithParams({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   const { next } = await searchParams;
   // MOCK: listing accounts is only acceptable because these are synthetic demo users.
-  const demoAccounts = db.users.map((u) => ({ email: u.email, name: u.name, roleLabel: ROLE_LABELS[u.role] }));
+  // If the API is unreachable the form still renders; sign-in then shows a clear error.
+  const accounts = await api<{ data: { email: string; name: string; role: Role }[] }>("/auth/demo-accounts").catch(() => ({ data: [] }));
+  const demoAccounts = accounts.data.map((u) => ({ email: u.email, name: u.name, roleLabel: ROLE_LABELS[u.role] }));
   return <LoginForm next={safeNextPath(typeof next === "string" ? next : null)} demoAccounts={demoAccounts} />;
 }

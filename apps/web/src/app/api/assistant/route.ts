@@ -1,54 +1,45 @@
 /**
- * POST /api/assistant — streams an answer about one project as NDJSON events
- * (meta, delta..., done | error). Session, organization and input are checked
- * before anything is sent to the model.
+ * POST /api/assistant — forwards a question to the API's assistant endpoint as
+ * the signed-in user and streams the NDJSON answer straight back. The browser
+ * never sees the session token or the API's address.
  */
-import { assistantRequestSchema, prepareAssistant } from "@/server/ai/assistant";
-import { getAiConfig, isAssistantEnabled } from "@/server/ai/config";
+import { z } from "zod";
+import { apiUrl, sessionToken } from "@/server/api/client";
 import { getSessionUser } from "@/server/auth/session";
 
-function jsonError(status: number, code: string, message: string, fieldErrors?: Record<string, string>) {
-  return Response.json({ error: { code, message, ...(fieldErrors ? { fieldErrors } : {}) } }, { status });
-}
+const bodySchema = z.object({ projectId: z.string().min(1).max(64), messages: z.array(z.unknown()) }).passthrough();
+
+const jsonError = (status: number, code: string, message: string) => Response.json({ error: { code, message } }, { status });
 
 export async function POST(req: Request): Promise<Response> {
-  const config = getAiConfig();
-  if (!isAssistantEnabled(config)) return jsonError(503, "DISABLED", "The assistant is turned off.");
-
   const user = await getSessionUser();
   if (!user) return jsonError(401, "UNAUTHENTICATED", "Your session has expired. Sign in again.");
   if (!user.orgId) return jsonError(403, "FORBIDDEN", "The assistant works inside an organization workspace.");
 
-  let body: unknown;
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return jsonError(400, "VALIDATION", "Please check your question.");
+  const { projectId, messages } = parsed.data;
+
+  let upstream: Response;
   try {
-    body = await req.json();
+    upstream = await fetch(apiUrl(`/projects/${encodeURIComponent(projectId)}/assistant/answers`), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${await sessionToken()}` },
+      body: JSON.stringify({ messages }),
+      signal: req.signal,
+      cache: "no-store",
+    });
   } catch {
-    return jsonError(400, "VALIDATION", "The request body must be JSON.");
-  }
-  const parsed = assistantRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    const fieldErrors: Record<string, string> = {};
-    for (const issue of parsed.error.issues) fieldErrors[String(issue.path[0] ?? "form")] ??= issue.message;
-    return jsonError(400, "VALIDATION", "Please check your question.", fieldErrors);
+    return jsonError(503, "UNAVAILABLE", "The assistant is unavailable right now. Everything else in WorkSphere works as usual.");
   }
 
-  const run = prepareAssistant({ user: { ...user, orgId: user.orgId }, request: parsed.data, config });
-  // Same answer for "doesn't exist" and "belongs to another organization".
-  if (!run) return jsonError(404, "NOT_FOUND", "Project not found.");
-
-  const encoder = new TextEncoder();
-  const events = run(req.signal);
-  const stream = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { value, done } = await events.next();
-      if (done) controller.close();
-      else controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+  // Errors (400/404/503) pass through as JSON; a stream passes through as-is.
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      "cache-control": "no-store",
+      ...(upstream.headers.get("x-request-id") ? { "x-request-id": upstream.headers.get("x-request-id")! } : {}),
     },
-    async cancel() {
-      await events.return(undefined);
-    },
-  });
-  return new Response(stream, {
-    headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" },
   });
 }

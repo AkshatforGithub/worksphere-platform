@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { Card, PageSkeleton } from "@/components/ui/feedback";
 import { STATUS_COLUMNS, TaskCard } from "@/features/tasks/task-card";
 import { AssistantDrawer } from "@/features/assistant/assistant-drawer";
-import { getAiConfig, isAssistantEnabled } from "@/server/ai/config";
 import { requireOrgUser } from "@/server/auth/session";
 import { getProjectWithTasks } from "@/server/data/workspace";
 
@@ -23,7 +22,6 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
   // Returns 404 for projects in other organizations (tenant check in the data layer).
   const { project, tasks } = await getProjectWithTasks(projectId);
   const user = await requireOrgUser();
-  const ai = getAiConfig();
 
   return (
     <>
@@ -39,12 +37,12 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
           <p className="mt-1 text-muted">{project.description}</p>
         </div>
         {/* The assistant is optional: when it's turned off the board works exactly the same. */}
-        {isAssistantEnabled(ai) ? (
+        {user.features.assistant ? (
           <AssistantDrawer
             projectId={project.id}
             projectName={project.name}
             userId={user.id}
-            modelLabel={ai.provider === "fake" ? "demo model with fixed answers" : `model ${ai.model}`}
+            modelLabel={user.features.assistantModel ?? "assistant"}
           />
         ) : null}
       </div>
