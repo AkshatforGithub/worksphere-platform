@@ -1,0 +1,50 @@
+[project]
+name = "worksphere-analytics"
+version = "0.1.0"
+description = "WorkSphere analytics service: project health, workload, cycle time, delivery forecasts and AI briefings"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9,<3",
+  "pydantic-settings>=2.6",
+  "psycopg[binary,pool]>=3.2",
+  "httpx>=0.28",
+  "pyjwt>=2.10",
+  "prometheus-client>=0.21",
+  "worksphere-reports",
+]
+
+[project.scripts]
+worksphere-analytics = "worksphere_analytics.app:main"
+
+[tool.uv.sources]
+worksphere-reports = { path = "../../packages/worksphere-reports", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.8", "mypy>=1.13"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/worksphere_analytics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src"]
