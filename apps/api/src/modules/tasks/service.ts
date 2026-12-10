@@ -7,6 +7,7 @@ import { toPage } from "../../lib/pagination.js";
 import { can } from "../../lib/permissions.js";
 import type { Ctx } from "../../types.js";
 import { auditFor } from "../../lib/audit.js";
+import { removeTaskKnowledge } from "../../ai/knowledge.js";
 import { recordActivity } from "../activity/repository.js";
 import { isMember } from "../organizations/repository.js";
 import { getProject } from "../projects/service.js";
@@ -101,6 +102,8 @@ export async function deleteTask(ctx: Ctx, id: string) {
   await ctx.db.transaction(async (tx) => {
     await recordActivity(tx, ctx, { projectId: current.projectId, type: "task.deleted", data: { title: current.title, number: current.number } });
     await auditFor(ctx)(tx, { action: "task.deleted", entityType: "task", entityId: id, before: { title: current.title, number: current.number, status: current.status, assigneeId: current.assigneeId } });
+    // Before the delete, while the subtask tree is still there to walk.
+    await removeTaskKnowledge(tx, ctx.user.orgId, id);
     await repo.deleteTask(tx, ctx.user.orgId, id);
   });
 }

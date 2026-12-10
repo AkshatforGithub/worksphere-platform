@@ -51,10 +51,19 @@ export async function seed(db: Db): Promise<void> {
       { id: "ms_design", orgId: "org_acme", projectId: "p_portal", name: "Design sign-off", dueDate: "2027-01-10" },
       { id: "ms_pilot", orgId: "org_globex", projectId: "p_fleet", name: "Pilot", dueDate: "2027-02-01" },
     ]);
+    // A few descriptions so the assistant's search has real text to find.
+    const descriptions: Record<string, string> = {
+      t1: "Checklist for new customers in their first week: create the organization, invite the team, import tasks and set up one workflow rule.",
+      t3: "When a task gets the label needs-review, assign the reviewer configured for that label. Depends on the label service, which is not live yet, so the beta uses a stub.",
+      t4: "Chart of open versus completed tasks per day for the current milestone, shown on the project page.",
+      t5: "Owners can download the audit log for a date range as CSV. Large exports must stream instead of loading everything into memory.",
+      t9: "Collect SAML and OIDC requirements from the three enterprise pilot customers before design sign-off.",
+      t10: "Ingest GPS pings from Globex trucks every 30 seconds. Confidential to Globex.",
+    };
     const t = (
       id: string, projectId: string, number: number, title: string, status: string, priority: string,
       assigneeId: string | null, dueDate: string | null, milestoneId: string | null, orgId = "org_acme",
-    ) => ({ id, orgId, projectId, number, title, status, priority, assigneeId, dueDate, milestoneId, createdBy: "u_pm" });
+    ) => ({ id, orgId, projectId, number, title, description: descriptions[id] ?? "", status, priority, assigneeId, dueDate, milestoneId, createdBy: "u_pm" });
     await tx.insert(s.tasks).values([
       t("t1", "p_platform", 142, "Draft Q1 onboarding checklist", "todo", "low", "u_member", "2026-12-18", "ms_beta"),
       t("t2", "p_platform", 145, "Invite design contractors to Acme org", "todo", "medium", "u_owner", "2026-12-20", "ms_beta"),

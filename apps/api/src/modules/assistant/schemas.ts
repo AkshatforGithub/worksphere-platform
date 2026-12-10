@@ -49,6 +49,8 @@ export const streamEvent = z.discriminatedUnion("type", [
         overdue: z.boolean(),
       }),
     ),
+    // Which passages search added to the context (the text itself stays server-side).
+    notes: z.array(z.object({ ref: z.string(), sourceType: z.enum(["project", "task", "comment"]), score: z.number() })),
   }),
   z.object({ type: z.literal("delta"), text: z.string() }),
   z.object({ type: z.literal("done"), citations: z.array(z.string()), unknownKeys: z.array(z.string()) }),

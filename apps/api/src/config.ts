@@ -15,6 +15,13 @@ const schema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(4000).default(700),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  // Search over project content (Assessment 03). "local" needs no key.
+  EMBEDDING_PROVIDER: z.enum(["local", "openai-compatible"]).default("local"),
+  EMBEDDING_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  EMBEDDING_MODEL: z.string().default(""),
+  EMBEDDING_API_KEY: z.string().default(""),
+  // Bump to re-index everything, e.g. after changing the model or the chunking.
+  EMBEDDING_VERSION: z.coerce.number().int().positive().default(1),
 });
 
 export type Config = z.infer<typeof schema>;

@@ -5,14 +5,15 @@ import { createDb } from "../db/client.js";
 import { seed } from "../db/seed.js";
 import { createLogger } from "../lib/logger.js";
 import { signSession } from "../lib/session-token.js";
+import type { Embedder } from "../ai/embeddings.js";
 import type { ChatProvider } from "../ai/providers.js";
 
 const config = loadConfig();
 export const { db, pool } = createDb(config.DATABASE_URL);
 export const logger = createLogger("silent");
 
-export function makeApp(overrides: { createChatProvider?: () => ChatProvider; config?: Partial<typeof config> } = {}) {
-  return createApp({ db, logger, config: { ...config, ...overrides.config }, createChatProvider: overrides.createChatProvider });
+export function makeApp(overrides: { createChatProvider?: () => ChatProvider; createEmbedder?: () => Embedder; config?: Partial<typeof config> } = {}) {
+  return createApp({ db, logger, config: { ...config, ...overrides.config }, createChatProvider: overrides.createChatProvider, createEmbedder: overrides.createEmbedder });
 }
 
 export const resetDb = () => seed(db);

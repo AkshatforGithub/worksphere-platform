@@ -9,17 +9,23 @@ export type SourceTask = {
   overdue: boolean;
 };
 
+/** A passage found by search: a task description, a comment or the project brief. */
+export type ContextNote = { ref: string; sourceType: "project" | "task" | "comment"; text: string; score: number };
+
 export type ProjectContext = {
   projectName: string;
   today: string;
   sources: SourceTask[];
+  notes: ContextNote[];
   text: string;
 };
+
+const NOTE_MAX = 800;
 
 type ProjectInput = { name: string; key: string; status: string; description: string; dueDate: string | null; milestone: { name: string; progress: number } | null };
 type TaskInput = { key: string; title: string; status: string; priority: string; assigneeName: string | null; dueDate: string | null };
 
-export function buildProjectContext(project: ProjectInput, tasks: TaskInput[], today: string): ProjectContext {
+export function buildProjectContext(project: ProjectInput, tasks: TaskInput[], today: string, notes: ContextNote[] = []): ProjectContext {
   const sources = tasks
     .map((t) => ({
       key: t.key,
@@ -43,7 +49,13 @@ export function buildProjectContext(project: ProjectInput, tasks: TaskInput[], t
         `- [${s.key}] ${s.title} | status ${s.status} | priority ${s.priority} | assignee ${s.assignee ?? "unassigned"} | due ${s.dueDate ?? "none"}${s.overdue ? " | OVERDUE" : ""}`,
     ),
   ];
-  return { projectName: project.name, today, sources, text: lines.join("\n") };
+  if (notes.length) {
+    lines.push(
+      `Notes found for this question (${notes.length}, most relevant first):`,
+      ...notes.map((n) => `- [${n.ref}] (${n.sourceType}) ${n.text.replace(/\s+/g, " ").slice(0, NOTE_MAX)}`),
+    );
+  }
+  return { projectName: project.name, today, sources, notes, text: lines.join("\n") };
 }
 
 /** Task keys cited as [KEY-123] in an answer, split into known and unknown keys. */

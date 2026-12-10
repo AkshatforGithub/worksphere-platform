@@ -4,7 +4,9 @@
  * Failures are retried with bounded backoff before the first token, then turned
  * into safe messages; details go to the logs with the request id.
  */
-import { buildProjectContext, extractCitations } from "../../ai/context.js";
+import { buildProjectContext, extractCitations, type ContextNote } from "../../ai/context.js";
+import type { Embedder } from "../../ai/embeddings.js";
+import { indexProject, retrieve } from "../../ai/knowledge.js";
 import { ACTIVE_ASSISTANT_PROMPT, PROMPTS } from "../../ai/prompts/index.js";
 import { ProviderError, type ChatProvider } from "../../ai/providers.js";
 import { AppError, notFound } from "../../lib/errors.js";
@@ -25,10 +27,36 @@ const ANSWER_MAX = 8000;
 
 export type AssistantLimits = { timeoutMs: number; maxOutputTokens: number; maxRetries: number; backoffMs?: number };
 
-export async function prepareAnswer(ctx: Ctx, projectId: string, body: AskBody, today = new Date().toISOString().slice(0, 10)) {
+export async function prepareAnswer(
+  ctx: Ctx,
+  projectId: string,
+  body: AskBody,
+  search: { embedder: Embedder | null; logger: Logger },
+  today = new Date().toISOString().slice(0, 10),
+) {
+  // getProject is the authorization check: another organization's project is a 404 here.
   const project = await getProject(ctx, projectId);
   const tasks = await listProjectTasks(ctx, projectId, { sort: "number", page: 1, pageSize: 200 });
-  return buildProjectContext(project, tasks.data, today);
+  return buildProjectContext(project, tasks.data, today, await findNotes(ctx, projectId, body, search));
+}
+
+/**
+ * Notes relevant to the question. Search is an extra: if indexing or the
+ * embedding provider fails, the assistant answers from the task list alone.
+ */
+async function findNotes(ctx: Ctx, projectId: string, body: AskBody, { embedder, logger }: { embedder: Embedder | null; logger: Logger }): Promise<ContextNote[]> {
+  if (!embedder) return [];
+  const question = body.messages.at(-1)!.content;
+  try {
+    const started = Date.now();
+    const sync = await indexProject(ctx.db, embedder, ctx.user.orgId, projectId);
+    const found = await retrieve(ctx.db, embedder, { orgId: ctx.user.orgId, projectId, role: ctx.user.role, query: question });
+    logger.info({ requestId: ctx.requestId, projectId, ...sync, notes: found.length, ms: Date.now() - started }, "assistant search");
+    return found.map((c) => ({ ref: c.sourceRef, sourceType: c.sourceType, text: c.content, score: c.score }));
+  } catch (err) {
+    logger.warn({ requestId: ctx.requestId, projectId, err: String(err) }, "assistant search failed; answering without notes");
+    return [];
+  }
 }
 
 export async function* streamAnswer(
@@ -80,6 +108,7 @@ export async function* streamAnswer(
     provider: provider.name,
     promptVersion: prompt.version,
     sources: context.sources,
+    notes: context.notes.map((n) => ({ ref: n.ref, sourceType: n.sourceType, score: Math.round(n.score * 1000) / 1000 })),
   };
 
   try {

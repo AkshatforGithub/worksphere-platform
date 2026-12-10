@@ -36,10 +36,10 @@ describe("assistant answers", () => {
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("application/x-ndjson");
     const list = events(res.text);
-    expect(list[0]).toMatchObject({ type: "meta", provider: "fake", promptVersion: "assistant.v1", requestId: "req-assistant-1" });
+    expect(list[0]).toMatchObject({ type: "meta", provider: "fake", promptVersion: "assistant.v2", requestId: "req-assistant-1" });
     expect(list.filter((e) => e.type === "delta").map((e) => (e as { text: string }).text).join("")).toContain("[WS-131]");
     expect(list.at(-1)).toEqual({ type: "done", citations: ["WS-131"], unknownKeys: [] });
-    expect(await answers()).toEqual([expect.objectContaining({ status: "completed", attempts: 1, cited_keys: ["WS-131"], prompt_version: "assistant.v1", request_id: "req-assistant-1", input_tokens: expect.any(Number) })]);
+    expect(await answers()).toEqual([expect.objectContaining({ status: "completed", attempts: 1, cited_keys: ["WS-131"], prompt_version: "assistant.v2", request_id: "req-assistant-1", input_tokens: expect.any(Number) })]);
   });
 
   it("only gives the model one project of the caller's organization", async () => {
@@ -142,7 +142,7 @@ describe("OpenAI-compatible provider", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(sse));
     const provider = new OpenAICompatibleProvider("https://api.x.ai/v1", "grok-test", "k-123");
     const chunks = [];
-    for await (const c of provider.stream({ system: "s", messages: [{ role: "user", content: "q" }], context: { projectName: "", today: "", sources: [], text: "" }, maxOutputTokens: 10, signal: new AbortController().signal })) chunks.push(c);
+    for await (const c of provider.stream({ system: "s", messages: [{ role: "user", content: "q" }], context: { projectName: "", today: "", sources: [], notes: [], text: "" }, maxOutputTokens: 10, signal: new AbortController().signal })) chunks.push(c);
     expect(chunks).toEqual([{ type: "text", text: "Hel" }, { type: "text", text: "lo" }, { type: "usage", inputTokens: 12, outputTokens: 3 }]);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.x.ai/v1/chat/completions");
@@ -154,7 +154,7 @@ describe("OpenAI-compatible provider", () => {
     const provider = new OpenAICompatibleProvider("https://x", "m", "k");
     const first = (status: number) => {
       vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("no", { status }));
-      return provider.stream({ system: "", messages: [], context: { projectName: "", today: "", sources: [], text: "" }, maxOutputTokens: 1, signal: new AbortController().signal })[Symbol.asyncIterator]().next();
+      return provider.stream({ system: "", messages: [], context: { projectName: "", today: "", sources: [], notes: [], text: "" }, maxOutputTokens: 1, signal: new AbortController().signal })[Symbol.asyncIterator]().next();
     };
     await expect(first(429)).rejects.toMatchObject({ kind: "rate_limited", retryable: true });
     await expect(first(503)).rejects.toMatchObject({ kind: "unavailable", retryable: true });
@@ -165,3 +165,29 @@ describe("OpenAI-compatible provider", () => {
     expect(tokenFor("u_member")).toMatch(/^[\w-]+\.[\w-]+$/);
   });
 });
+
+describe("assistant search notes", () => {
+  it("answers a specific question from task descriptions and comments, citing the task", async () => {
+    const res = await ask(makeApp(), "How will the audit log export handle very large date ranges?");
+    const list = events(res.text);
+    const meta = list[0] as Extract<ReturnType<typeof events>[number], { type: "meta" }>;
+    expect(meta.notes[0]).toMatchObject({ ref: "WS-127", sourceType: "task" });
+    expect(list.filter((e) => e.type === "delta").map((e) => (e as { text: string }).text).join("")).toContain("[WS-127]");
+    expect(list.at(-1)).toMatchObject({ type: "done", citations: expect.arrayContaining(["WS-127"]), unknownKeys: [] });
+  });
+
+  it("never adds another organization's notes, even for a question about them", async () => {
+    // Index Globex first so its content exists in the table.
+    await ask(makeApp(), "GPS pings from trucks", "p_fleet", "u_gmember");
+    const list = events((await ask(makeApp(), "GPS pings from Globex trucks every 30 seconds")).text);
+    expect(JSON.stringify(list)).not.toMatch(/FL-7|GPS ingest|Globex trucks/);
+  });
+
+  it("still answers from the task list when search fails", async () => {
+    const broken = { model: "broken", version: 1, embed: async () => Promise.reject(new Error("embedding provider down")) };
+    const list = events((await ask(makeApp({ createEmbedder: () => broken }), "What's overdue?")).text);
+    expect(list[0]).toMatchObject({ type: "meta", notes: [] });
+    expect(list.at(-1)).toMatchObject({ type: "done", citations: ["WS-131"] });
+  });
+});
+

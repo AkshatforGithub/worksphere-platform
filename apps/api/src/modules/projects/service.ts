@@ -6,6 +6,7 @@ import { toPage } from "../../lib/pagination.js";
 import { can } from "../../lib/permissions.js";
 import type { Ctx } from "../../types.js";
 import { auditFor } from "../../lib/audit.js";
+import { revokeProjectKnowledge } from "../../ai/knowledge.js";
 import { recordActivity } from "../activity/repository.js";
 import * as repo from "./repository.js";
 import type { createProjectBody, listProjectsQuery, updateProjectBody } from "./schemas.js";
@@ -54,6 +55,7 @@ export async function archiveProject(ctx: Ctx, id: string) {
   await ctx.db.transaction(async (tx) => {
     if (!(await repo.updateProject(tx, ctx.user.orgId, id, { archivedAt: new Date() }))) throw notFound("Project");
     await recordActivity(tx, ctx, { projectId: id, type: "project.archived" });
+    await revokeProjectKnowledge(tx, ctx.user.orgId, id);
     await auditFor(ctx)(tx, { action: "project.archived", entityType: "project", entityId: id, before: { archived: false }, after: { archived: true } });
   });
 }

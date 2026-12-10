@@ -2,6 +2,7 @@ import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Logger } from "./lib/logger.js";
 import type { Role } from "./lib/permissions.js";
+import type { Embedder } from "./ai/embeddings.js";
 import type { ChatProvider } from "./ai/providers.js";
 
 /** The signed-in caller, re-loaded from the database on every request. */
@@ -21,6 +22,8 @@ export type Deps = {
   logger: Logger;
   /** Overridable in tests; by default built from config. */
   createChatProvider?: () => ChatProvider;
+  /** Overridable in tests; by default built from config. */
+  createEmbedder?: () => Embedder;
 };
 
 /** What every service function receives. */

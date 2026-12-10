@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { embedderFromConfig, type Embedder } from "../../ai/embeddings.js";
 import { providerFromConfig, type ChatProvider } from "../../ai/providers.js";
 import { ctxOf } from "../../lib/context.js";
 import { parse } from "../../middleware/validate.js";
@@ -13,7 +14,13 @@ export const assistantController = (deps: Deps) => ({
     const ctx = ctxOf(req, deps.db);
     const body = parse(askBody, req.body);
     // 404 for other organizations' projects happens here, before streaming starts.
-    const context = await service.prepareAnswer(ctx, req.params.projectId, body);
+    let embedder: Embedder | null = null;
+    try {
+      embedder = deps.createEmbedder ? deps.createEmbedder() : embedderFromConfig(deps.config);
+    } catch (err) {
+      deps.logger.error({ requestId: req.id, err: String(err) }, "embedder setup failed; answering without search");
+    }
+    const context = await service.prepareAnswer(ctx, req.params.projectId, body, { embedder, logger: deps.logger });
 
     let provider: ChatProvider | null = null;
     try {

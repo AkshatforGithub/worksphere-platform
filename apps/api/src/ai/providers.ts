@@ -144,6 +144,15 @@ export function fakeAnswer(question: string, context: ProjectContext): string {
     if (risky.length === 0) return `No high-priority or overdue open tasks in ${context.projectName}.`;
     return ["The main risks are high-priority or overdue open tasks:", ...risky.map(cite)].join("\n");
   }
+  // Specific questions ("how does the label rule work?") are answered from search notes.
+  const best = context.notes[0];
+  if (best && !/summar|status|progress|overview|how many/.test(q)) {
+    const related = context.notes.filter((n) => n.ref !== best.ref).slice(0, 2);
+    return [
+      `From the notes on [${best.ref}]: ${best.text.replace(/\s+/g, " ").slice(0, 300)}`,
+      ...(related.length ? ["Related:", ...related.map((n) => `- [${n.ref}] ${n.text.replace(/\s+/g, " ").slice(0, 120)}`)] : []),
+    ].join("\n");
+  }
   const counts = { todo: 0, in_progress: 0, review: 0, done: 0 };
   for (const s of context.sources) counts[s.status] += 1;
   const next = open.filter((s) => s.dueDate).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!)).slice(0, 3);
