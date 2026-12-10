@@ -38,12 +38,12 @@ npm run build                                     # production build
 
 | Page | Platform admin | Owner | Project manager | Member |
 |---|:-:|:-:|:-:|:-:|
-| `/admin` organizations (all tenants) | ✓ | 403 | 403 | 403 |
-| `/dashboard` overview (stats differ per role) | 403 | ✓ | ✓ | ✓ |
-| `/projects` list | 403 | ✓ + create | ✓ + create | ✓ read only |
-| `/projects/[id]` board | 403 | ✓ own org | ✓ own org | ✓ own org |
-| `/my-tasks` | 403 | ✓ | ✓ | ✓ |
-| `/members` + invite | 403 | ✓ | 403 | 403 |
+| `/admin` organizations (all tenants) | allowed | 403 | 403 | 403 |
+| `/dashboard` overview (stats differ per role) | 403 | allowed | allowed | allowed |
+| `/projects` list | 403 | view and create | view and create | view only |
+| `/projects/[id]` board | 403 | own org only | own org only | own org only |
+| `/my-tasks` | 403 | allowed | allowed | allowed |
+| `/members` + invite | 403 | allowed | 403 | 403 |
 
 There are two layouts: the **platform console** `(platform)/admin` (no organization context) and the **organization workspace** `(workspace)/*`. Both use one `AppShell`, but the sidebar contents (organization card, navigation items, role label) are chosen on the server from the user's role (`navFor(role)`), so a member never receives links to pages they can't open.
 
