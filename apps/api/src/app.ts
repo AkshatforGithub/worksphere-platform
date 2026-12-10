@@ -1,0 +1,69 @@
+import { sql } from "drizzle-orm";
+import express, { Router, type Express } from "express";
+import helmet from "helmet";
+import { authenticate } from "./middleware/auth.js";
+import { errorHandler, notFoundHandler } from "./middleware/errors.js";
+import { requestId } from "./middleware/request-id.js";
+import { requestLog } from "./middleware/request-log.js";
+import { activityRoutes } from "./modules/activity/routes.js";
+import { assistantRoutes } from "./modules/assistant/routes.js";
+import { meRoutes, publicAuthRoutes } from "./modules/auth/routes.js";
+import { commentRoutes } from "./modules/comments/routes.js";
+import { invitationRoutes } from "./modules/invitations/routes.js";
+import { milestoneRoutes } from "./modules/milestones/routes.js";
+import { organizationRoutes } from "./modules/organizations/routes.js";
+import { overviewRoutes } from "./modules/overview/routes.js";
+import { projectRoutes } from "./modules/projects/routes.js";
+import { taskRoutes } from "./modules/tasks/routes.js";
+import { teamRoutes } from "./modules/teams/routes.js";
+import type { Deps } from "./types.js";
+
+export function createApp(deps: Deps): Express {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
+  app.use(helmet());
+  app.use(requestId);
+  app.use(requestLog(deps.logger));
+  app.use(cors(deps.config.CORS_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)));
+  app.use(express.json({ limit: "100kb" }));
+
+  // Liveness: the process is up. Readiness: it can reach the database.
+  app.get("/health", (_req, res) => void res.json({ status: "ok" }));
+  app.get("/ready", async (_req, res) => {
+    try {
+      await deps.db.execute(sql`select 1`);
+      res.json({ status: "ready" });
+    } catch {
+      res.status(503).json({ status: "not_ready" });
+    }
+  });
+
+  const v1 = Router();
+  v1.use(publicAuthRoutes(deps));
+  v1.use(authenticate(deps));
+  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes]) {
+    v1.use(routes(deps));
+  }
+  app.use("/api/v1", v1);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler(deps.logger));
+  return app;
+}
+
+/** Minimal CORS for the listed browser origins; server-to-server calls don't need it. */
+function cors(origins: string[]): express.RequestHandler {
+  return (req, res, next) => {
+    const origin = req.get("origin");
+    if (origin && origins.includes(origin)) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "Origin");
+      res.setHeader("access-control-allow-headers", "authorization, content-type, x-request-id");
+      res.setHeader("access-control-allow-methods", "GET, POST, PATCH, PUT, DELETE");
+      res.setHeader("access-control-expose-headers", "x-request-id, location");
+    }
+    if (req.method === "OPTIONS") return void res.status(204).end();
+    next();
+  };
+}
