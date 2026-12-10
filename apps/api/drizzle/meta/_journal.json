@@ -8,6 +8,27 @@
       "when": 1796896190342,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796897118728,
+      "tag": "0001_enable_pgvector",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796897136127,
+      "tag": "0002_data_model_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796897177916,
+      "tag": "0003_tenant_integrity",
+      "breakpoints": true
     }
   ]
 }

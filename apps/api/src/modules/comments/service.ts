@@ -2,6 +2,7 @@ import { forbidden, notFound } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { can } from "../../lib/permissions.js";
 import type { Ctx } from "../../types.js";
+import { auditFor } from "../../lib/audit.js";
 import { recordActivity } from "../activity/repository.js";
 import { findTaskRow } from "../tasks/repository.js";
 import * as repo from "./repository.js";
@@ -45,5 +46,9 @@ export async function deleteComment(ctx: Ctx, id: string) {
   await ctx.db.transaction(async (tx) => {
     await repo.updateComment(tx, ctx.user.orgId, id, { deletedAt: new Date() });
     await recordActivity(tx, ctx, { projectId: task?.projectId, taskId: comment.taskId, type: "comment.deleted", data: { commentId: id } });
+    // Moderation (deleting someone else's comment) is worth an audit trail.
+    if (comment.authorId !== ctx.user.id) {
+      await auditFor(ctx)(tx, { action: "comment.moderated", entityType: "comment", entityId: id, before: { authorId: comment.authorId, body: comment.body } });
+    }
   });
 }

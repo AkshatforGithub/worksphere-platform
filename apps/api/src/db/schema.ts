@@ -16,6 +16,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  vector,
 } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -239,5 +240,96 @@ export const assistantAnswers = pgTable(
     index("assistant_answers_org_created_idx").on(t.orgId, t.createdAt),
     check("assistant_answers_status_check", sql`${t.status} in ('completed', 'failed', 'cancelled')`),
     check("assistant_answers_rating_check", sql`${t.rating} is null or ${t.rating} in ('up', 'down')`),
+  ],
+);
+
+/**
+ * File metadata for task attachments. The bytes live in object storage
+ * (Assessment 08); `storage_key` points at them.
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    uploadedBy: text("uploaded_by").notNull().references(() => users.id),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("attachments_task_idx").on(t.taskId).where(sql`${t.deletedAt} is null`),
+    check("attachments_size_check", sql`${t.sizeBytes} > 0 and ${t.sizeBytes} <= 26214400`),
+    check("attachments_sha256_check", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+    check("attachments_file_name_check", sql`char_length(${t.fileName}) between 1 and 255`),
+  ],
+);
+
+/**
+ * Append-only record of security-relevant changes (who did what, before and
+ * after). A trigger rejects updates and deletes. Separate from activity_events,
+ * which is the user-facing timeline.
+ */
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: text("id").primaryKey(),
+    // Null for platform-level actions that belong to no organization.
+    orgId: text("org_id").references(() => organizations.id, { onDelete: "restrict" }),
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    before: jsonb("before").$type<Record<string, unknown> | null>(),
+    after: jsonb("after").$type<Record<string, unknown> | null>(),
+    requestId: text("request_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("audit_org_created_idx").on(t.orgId, t.createdAt),
+    index("audit_entity_idx").on(t.entityType, t.entityId),
+  ],
+);
+
+export const EMBEDDING_DIMENSIONS = 1536;
+
+/**
+ * Searchable pieces of project content for the assistant. Each chunk keeps the
+ * tenant, the project, which roles may see it, where it came from, and which
+ * embedding model and version produced its vector.
+ */
+export const documentChunks = pgTable(
+  "document_chunks",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    sourceType: text("source_type").notNull(),
+    sourceId: text("source_id").notNull(),
+    // Human-readable reference shown with an answer, e.g. "WS-131" or "WS-131 comment".
+    sourceRef: text("source_ref").notNull(),
+    chunkIndex: integer("chunk_index").notNull(),
+    content: text("content").notNull(),
+    contentHash: text("content_hash").notNull(),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    embeddingModel: text("embedding_model").notNull(),
+    embeddingVersion: integer("embedding_version").notNull(),
+    allowedRoles: text("allowed_roles").array().notNull().default(sql`'{org_owner,project_manager,member}'::text[]`),
+    retainUntil: timestamp("retain_until", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("chunks_source_unique").on(t.sourceType, t.sourceId, t.chunkIndex, t.embeddingVersion),
+    index("chunks_org_project_idx").on(t.orgId, t.projectId).where(sql`${t.revokedAt} is null`),
+    index("chunks_embedding_hnsw").using("hnsw", t.embedding.op("vector_cosine_ops")),
+    check("chunks_source_type_check", sql`${t.sourceType} in ('project', 'task', 'comment', 'attachment')`),
+    check("chunks_roles_check", sql`${t.allowedRoles} <@ array['org_owner', 'project_manager', 'member']::text[] and cardinality(${t.allowedRoles}) > 0`),
   ],
 );

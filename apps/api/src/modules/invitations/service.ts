@@ -3,6 +3,7 @@ import { conflict, forbidden, notFound } from "../../lib/errors.js";
 import { newId } from "../../lib/ids.js";
 import { can } from "../../lib/permissions.js";
 import type { Ctx } from "../../types.js";
+import { auditFor } from "../../lib/audit.js";
 import { recordActivity } from "../activity/repository.js";
 import * as repo from "./repository.js";
 
@@ -34,6 +35,7 @@ export async function inviteMember(ctx: Ctx, input: { email: string; role: "proj
         expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000),
       });
       await recordActivity(tx, ctx, { type: "invitation.created", data: { email: input.email, role: input.role } });
+      await auditFor(ctx)(tx, { action: "invitation.created", entityType: "invitation", entityId: invitation.id, after: { email: input.email, role: input.role } });
       return invitation;
     });
   } catch (err) {
@@ -51,6 +53,7 @@ export async function revokeInvitation(ctx: Ctx, id: string) {
     const row = await repo.revokeInvitation(tx, ctx.user.orgId, id);
     if (!row) throw notFound("Invitation");
     await recordActivity(tx, ctx, { type: "invitation.revoked", data: { email: row.email } });
+    await auditFor(ctx)(tx, { action: "invitation.revoked", entityType: "invitation", entityId: id, before: { status: "pending" }, after: { status: "revoked" } });
     return row;
   });
 }
