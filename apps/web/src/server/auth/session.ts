@@ -6,6 +6,7 @@
  * the proxy or the UI did.
  */
 import "server-only";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -27,7 +28,10 @@ export type SessionUser = {
 /** Reads and verifies the cookie, then loads the user. Deduplicated per request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const payload = await verifySession(token, getSessionSecret());
+  // Expiry is checked against the current time, which must be read per request,
+  // never captured into a prerendered shell (Cache Components rule).
+  await io();
+  const payload = await verifySession(token, getSessionSecret(), Date.now());
   if (!payload) return null;
 
   const user = db.users.find((u) => u.id === payload.sub);
