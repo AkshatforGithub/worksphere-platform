@@ -8,3 +8,6 @@ export type AssistantSource = {
   dueDate: string | null;
   overdue: boolean;
 };
+
+/** A passage search added to the context: a task description, comment or the project brief. */
+export type AssistantNote = { ref: string; sourceType: "project" | "task" | "comment"; score: number };

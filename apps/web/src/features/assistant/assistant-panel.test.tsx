@@ -47,6 +47,23 @@ describe("AssistantPanel", () => {
     expect(body).toEqual({ projectId: "p_platform", messages: [{ role: "user", content: "What's overdue?" }] });
   });
 
+  it("says which descriptions and comments search added", async () => {
+    const notes = [
+      { ref: "WS-131", sourceType: "task", score: 0.4 },
+      { ref: "WS-131", sourceType: "comment", score: 0.3 },
+      { ref: "WS-131", sourceType: "comment", score: 0.2 },
+    ];
+    const stream = ndjson([
+      { type: "meta", answerId: "ans_2", sources, notes, model: "fake-fixture", provider: "fake", promptVersion: "assistant.v2" },
+      { type: "delta", text: "From the notes on [WS-131]: a stub." },
+      { type: "done" },
+    ]);
+    const { user } = setup(vi.fn().mockResolvedValue(stream));
+    await user.type(screen.getByLabelText("Your question"), "How does the label rule work?{Enter}");
+    await screen.findByRole("link", { name: "[WS-131]" });
+    expect(screen.getByText("also read the description of WS-131, a comment on WS-131")).toBeInTheDocument();
+  });
+
   it("blocks an empty question without calling the server (invalid input)", async () => {
     const fetchImpl = vi.fn();
     const { user } = setup(fetchImpl);

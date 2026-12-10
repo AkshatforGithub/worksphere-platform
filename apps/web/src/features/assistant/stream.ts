@@ -1,8 +1,8 @@
 /** Client side of the assistant's NDJSON stream. */
-import type { AssistantSource } from "./types";
+import type { AssistantNote, AssistantSource } from "./types";
 
 export type StreamEvent =
-  | { type: "meta"; answerId: string; sources: AssistantSource[]; model: string; provider: string; promptVersion: string }
+  | { type: "meta"; answerId: string; sources: AssistantSource[]; notes?: AssistantNote[]; model: string; provider: string; promptVersion: string }
   | { type: "delta"; text: string }
   | { type: "done"; citations?: string[]; unknownKeys?: string[] }
   | { type: "error"; code?: string; message: string };

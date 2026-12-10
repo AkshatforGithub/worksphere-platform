@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/lib/action-result";
-import type { AssistantSource } from "./types";
+import type { AssistantNote, AssistantSource } from "./types";
 import { askAssistant, splitCitations } from "./stream";
 
 type Feedback = { rating: "up" | "down"; correction: string | null };
@@ -20,6 +20,7 @@ export type Turn =
       error?: string;
       answerId?: string;
       sources?: AssistantSource[];
+      notes?: AssistantNote[];
       feedback?: Feedback;
     };
 
@@ -85,7 +86,7 @@ export function AssistantPanel({ projectId, projectName, storageKey, modelLabel,
     controllerRef.current = controller;
     try {
       for await (const event of askAssistant({ projectId, messages: [...history, { role: "user", content: q }] }, controller.signal, fetchImpl)) {
-        if (event.type === "meta") update(answerId, () => ({ answerId: event.answerId, sources: event.sources }));
+        if (event.type === "meta") update(answerId, () => ({ answerId: event.answerId, sources: event.sources, notes: event.notes ?? [] }));
         else if (event.type === "delta") update(answerId, (t) => ({ content: t.content + event.text }));
         else if (event.type === "done") update(answerId, () => ({ status: "done" }));
         else update(answerId, () => ({ status: "error", error: event.message }));
@@ -244,6 +245,15 @@ function AnswerView({
               </li>
             ))}
           </ul>
+          {turn.notes?.length ? (
+            <p className="mt-2">
+              also read{" "}
+              {turn.notes
+                .map((n) => `${n.sourceType === "comment" ? "a comment on" : n.sourceType === "project" ? "the project brief" : "the description of"}${n.sourceType === "project" ? "" : ` ${n.ref}`}`)
+                .filter((v, i, all) => all.indexOf(v) === i)
+                .join(", ")}
+            </p>
+          ) : null}
         </details>
       ) : null}
 
