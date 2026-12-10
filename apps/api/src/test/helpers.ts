@@ -9,13 +9,28 @@ import { authSessions } from "../db/schema.js";
 import { AUDIENCE, ISSUER } from "../lib/tokens.js";
 import type { Embedder } from "../ai/embeddings.js";
 import type { ChatProvider } from "../ai/providers.js";
+import type { Deps } from "../types.js";
 
-const config = loadConfig();
+export const config = loadConfig();
 export const { db, pool } = createDb(config.DATABASE_URL);
 export const logger = createLogger("silent");
 
-export function makeApp(overrides: { createChatProvider?: () => ChatProvider; createEmbedder?: () => Embedder; config?: Partial<typeof config> } = {}) {
-  return createApp({ db, logger, config: { ...config, ...overrides.config }, createChatProvider: overrides.createChatProvider, createEmbedder: overrides.createEmbedder });
+export function makeApp(
+  overrides: { createChatProvider?: () => ChatProvider; createEmbedder?: () => Embedder; config?: Partial<typeof config> } & Partial<Pick<Deps, "queues" | "hub" | "publisher" | "stopping">> = {},
+) {
+  const { config: configOverrides, ...rest } = overrides;
+  return createApp({ db, logger, config: { ...config, ...configOverrides }, ...rest });
+}
+
+/** Polls until `check` returns a truthy value (or throws after `timeoutMs`). */
+export async function waitFor<T>(check: () => Promise<T | null | undefined | false>, timeoutMs = 5000, label = "condition"): Promise<T> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
 }
 
 /** Demo data plus one live sign-in session per seeded user, so tests can make tokens without logging in. */

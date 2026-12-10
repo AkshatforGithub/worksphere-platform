@@ -23,6 +23,7 @@
     "reports:check": "cd packages/worksphere-reports && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest",
     "reports": "cd packages/worksphere-reports && uv run wsreports",
     "dev:analytics": "cd services/analytics && uv run worksphere-analytics",
-    "analytics:check": "cd services/analytics && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest"
+    "analytics:check": "cd services/analytics && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest",
+    "dev:worker": "npm run worker -w api"
   }
 }

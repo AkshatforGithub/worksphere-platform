@@ -17,6 +17,8 @@ const PERMISSIONS = {
   "activity:export": ["org_owner", "project_manager"],
   "analytics:view": ["org_owner", "project_manager", "member"],
   "analytics:workload": ["org_owner", "project_manager"],
+  "agent:run": ["org_owner", "project_manager"],
+  "jobs:manage": ["org_owner"],
 } as const satisfies Record<string, readonly WorkspaceRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

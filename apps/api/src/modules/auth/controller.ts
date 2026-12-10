@@ -11,7 +11,7 @@ import * as service from "./service.js";
 const MINUTE = 60_000;
 const clientOf = (req: Request): service.ClientInfo => ({ ip: req.ip ?? null, userAgent: req.get("user-agent") ?? null, requestId: req.id });
 
-export const authController = ({ db, config, rateLimiter }: Deps) => {
+export const authController = ({ db, config, rateLimiter, queues, hub }: Deps) => {
   const limiter = rateLimiter as RateLimiter;
   return {
     login: async (req: Request, res: Response) => {
@@ -63,6 +63,8 @@ export const authController = ({ db, config, rateLimiter }: Deps) => {
             assistant,
             assistantModel: !assistant ? null : config.AI_PROVIDER === "fake" ? "demo model with fixed answers" : `model ${config.AI_MODEL}`,
             analytics: config.ANALYTICS_URL !== "",
+            realtime: Boolean(hub),
+            agents: queues && config.AI_AGENTS.trim() ? config.AI_AGENTS.split(",").map((a) => a.trim()).filter(Boolean) : [],
           },
         },
       });

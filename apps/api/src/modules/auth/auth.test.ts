@@ -185,6 +185,6 @@ describe("demo accounts", () => {
 
   it("reports enabled features on /me", async () => {
     const res = await me(makeApp(), tokenFor("u_member"));
-    expect(res.body.data.features).toEqual({ assistant: true, assistantModel: "demo model with fixed answers", analytics: false });
+    expect(res.body.data.features).toEqual({ assistant: true, assistantModel: "demo model with fixed answers", analytics: false, realtime: false, agents: [] });
   });
 });

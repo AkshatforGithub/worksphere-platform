@@ -19,6 +19,10 @@ import { overviewRoutes } from "./modules/overview/routes.js";
 import { projectRoutes } from "./modules/projects/routes.js";
 import { taskRoutes } from "./modules/tasks/routes.js";
 import { teamRoutes } from "./modules/teams/routes.js";
+import { agentRoutes } from "./modules/agents/routes.js";
+import { eventRoutes } from "./modules/events/routes.js";
+import { jobRoutes } from "./modules/jobs/routes.js";
+import { notificationRoutes } from "./modules/notifications/routes.js";
 import type { Deps } from "./types.js";
 
 export function createApp(deps: Deps): Express {
@@ -47,7 +51,7 @@ export function createApp(deps: Deps): Express {
   const v1 = Router();
   v1.use(publicAuthRoutes(deps));
   v1.use(authenticate(deps));
-  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes]) {
+  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes, eventRoutes, notificationRoutes, jobRoutes, agentRoutes]) {
     v1.use(routes(deps));
   }
   app.use("/api/v1", v1);

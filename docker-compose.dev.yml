@@ -1,5 +1,5 @@
-# Local services for development and tests. Port 5433 so it doesn't clash
-# with another PostgreSQL already running on 5432.
+# Local services for development and tests. Ports 5433 and 6380 so they don't
+# clash with another PostgreSQL (5432) or Redis (6379) already on the machine.
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -17,5 +17,20 @@ services:
       interval: 5s
       retries: 10
 
+  redis:
+    image: redis:7.4-alpine
+    # Append-only file: queued jobs survive a Redis restart. noeviction: Redis
+    # must never drop queue keys to free memory.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
 volumes:
   pgdata:
+  redisdata:

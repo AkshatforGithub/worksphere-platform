@@ -204,11 +204,14 @@ export const activityEvents = pgTable(
     type: text("type").notNull(),
     data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
     requestId: text("request_id"),
+    // Transactional outbox: written with the change, set once the worker has handed it to the queues.
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     index("activity_org_project_created_idx").on(t.orgId, t.projectId, t.createdAt),
     index("activity_task_created_idx").on(t.taskId, t.createdAt),
+    index("activity_undispatched_idx").on(t.createdAt, t.id).where(sql`${t.dispatchedAt} is null`),
   ],
 );
 
@@ -408,5 +411,137 @@ export const assistantActions = pgTable(
     index("assistant_actions_user_idx").on(t.proposedFor, t.createdAt),
     check("assistant_actions_status_check", sql`${t.status} in ('proposed', 'confirmed', 'rejected', 'blocked')`),
     check("assistant_actions_decision_check", sql`(${t.status} in ('confirmed', 'rejected')) = (${t.decidedAt} is not null)`),
+  ],
+);
+
+/**
+ * In-app notifications. `dedupe_key` is unique, so a job that runs twice (retry,
+ * worker restart, duplicate delivery) can never notify someone twice.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    projectId: text("project_id"),
+    taskId: text("task_id"),
+    eventId: text("event_id"),
+    dedupeKey: text("dedupe_key").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("notifications_dedupe_unique").on(t.dedupeKey),
+    index("notifications_user_unread_idx").on(t.userId, t.createdAt).where(sql`${t.readAt} is null`),
+    index("notifications_user_created_idx").on(t.userId, t.createdAt),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [memberships.orgId, memberships.userId], name: "notifications_member_fk" }).onDelete("cascade"),
+  ],
+);
+
+/** Jobs that failed every attempt. Kept for inspection and a controlled retry. */
+export const deadLetterJobs = pgTable(
+  "dead_letter_jobs",
+  {
+    id: text("id").primaryKey(),
+    queue: text("queue").notNull(),
+    jobName: text("job_name").notNull(),
+    jobId: text("job_id").notNull(),
+    orgId: text("org_id").references(() => organizations.id, { onDelete: "cascade" }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    error: text("error").notNull(),
+    attempts: integer("attempts").notNull(),
+    status: text("status").notNull().default("dead"),
+    failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("dead_letter_job_unique").on(t.queue, t.jobId),
+    index("dead_letter_org_status_idx").on(t.orgId, t.status, t.failedAt),
+    check("dead_letter_status_check", sql`${t.status} in ('dead', 'retried', 'discarded')`),
+  ],
+);
+
+/** One health reading per project per day, taken by a scheduled job (trend lines, alerts). */
+export const projectHealthSnapshots = pgTable(
+  "project_health_snapshots",
+  {
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    day: date("day").notNull(),
+    score: integer("score").notNull(),
+    status: text("status").notNull(),
+    openTasks: integer("open_tasks").notNull(),
+    overdueTasks: integer("overdue_tasks").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.day] }),
+    foreignKey({ columns: [t.projectId, t.orgId], foreignColumns: [projects.id, projects.orgId], name: "health_snapshots_project_same_org_fk" }).onDelete("cascade"),
+    check("health_snapshots_score_check", sql`${t.score} between 0 and 100`),
+  ],
+);
+
+/**
+ * A run of a bounded agent workflow (Assessment 07). `status` is the node the
+ * run is in; `state` is its typed, checkpointed working memory. `version` guards
+ * against two workers advancing the same run.
+ */
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    goal: text("goal").notNull().default(""),
+    state: jsonb("state").$type<Record<string, unknown>>().notNull().default({}),
+    iterations: integer("iterations").notNull().default(0),
+    error: text("error"),
+    approvedBy: text("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.projectId, t.orgId], foreignColumns: [projects.id, projects.orgId], name: "agent_runs_project_same_org_fk" }).onDelete("cascade"),
+    index("agent_runs_project_idx").on(t.orgId, t.projectId, t.createdAt),
+    check(
+      "agent_runs_status_check",
+      sql`${t.status} in ('queued', 'gathering', 'planning', 'awaiting_approval', 'executing', 'completed', 'escalated', 'failed', 'cancelled', 'expired')`,
+    ),
+  ],
+);
+
+/** Each step an agent run took. `idempotency_key` makes re-running a step after a crash a no-op. */
+export const agentSteps = pgTable(
+  "agent_steps",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id").notNull().references(() => agentRuns.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    node: text("node").notNull(),
+    tool: text("tool"),
+    status: text("status").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+    output: jsonb("output").$type<Record<string, unknown> | null>(),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("agent_steps_idempotency_unique").on(t.idempotencyKey),
+    index("agent_steps_run_idx").on(t.runId, t.seq),
+    check("agent_steps_status_check", sql`${t.status} in ('running', 'done', 'skipped', 'failed')`),
   ],
 );

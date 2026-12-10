@@ -13,7 +13,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
-    "ai:reindex": "tsx --env-file-if-exists=.env src/ai/reindex.ts"
+    "ai:reindex": "tsx --env-file-if-exists=.env src/ai/reindex.ts",
+    "worker": "tsx watch --env-file-if-exists=.env src/worker.ts",
+    "start:worker": "node dist/worker.js"
   },
   "engines": {
     "node": ">=24"
@@ -33,9 +35,11 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "bullmq": "^5.81.6",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "helmet": "^9.0.0",
+    "ioredis": "^5.11.1",
     "jose": "^6.3.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",

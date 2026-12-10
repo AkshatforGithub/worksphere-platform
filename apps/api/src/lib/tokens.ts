@@ -39,7 +39,7 @@ export async function signAccessToken(c: AccessClaims, secret: string, now = Dat
   return { token, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-export type VerifyResult = { ok: true; claims: AccessClaims } | { ok: false; reason: "missing" | "expired" | "invalid" };
+export type VerifyResult = { ok: true; claims: AccessClaims; expiresAt: number } | { ok: false; reason: "missing" | "expired" | "invalid" };
 
 /** Only HS256 is accepted, so `alg: none` or algorithm swaps are rejected. */
 export async function verifyAccessToken(token: string | undefined, secret: string, now = Date.now()): Promise<VerifyResult> {
@@ -52,7 +52,7 @@ export async function verifyAccessToken(token: string | undefined, secret: strin
       currentDate: new Date(now),
     });
     const parsed = claims.safeParse(payload);
-    return parsed.success ? { ok: true, claims: parsed.data } : { ok: false, reason: "invalid" };
+    return parsed.success ? { ok: true, claims: parsed.data, expiresAt: (payload.exp ?? 0) * 1000 } : { ok: false, reason: "invalid" };
   } catch (err) {
     return { ok: false, reason: err instanceof errors.JWTExpired ? "expired" : "invalid" };
   }

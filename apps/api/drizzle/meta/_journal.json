@@ -43,6 +43,13 @@
       "when": 1796898523548,
       "tag": "0005_assistant_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796903545890,
+      "tag": "0006_realtime_jobs",
+      "breakpoints": true
     }
   ]
 }

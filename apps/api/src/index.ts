@@ -2,11 +2,22 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { createLogger } from "./lib/logger.js";
+import { createRedis } from "./lib/redis.js";
+import { createQueues } from "./jobs/queues.js";
+import { RealtimeHub } from "./realtime/hub.js";
 
 const config = loadConfig();
 const logger = createLogger(config.LOG_LEVEL);
 const { db, pool } = createDb(config.DATABASE_URL);
-const app = createApp({ db, config, logger });
+
+// Queues and live updates need Redis; without it the API still serves everything else.
+const redis = config.REDIS_URL ? { connection: createRedis(config, "api"), publisher: createRedis(config, "api-publisher"), subscriber: createRedis(config, "api-subscriber") } : null;
+const queues = redis ? createQueues(redis.connection, config) : undefined;
+const hub = redis ? new RealtimeHub(redis.subscriber) : undefined;
+if (!redis) logger.warn("REDIS_URL is not set: background jobs and live updates are off");
+
+const shutdownSignal = new AbortController();
+const app = createApp({ db, config, logger, queues, hub, publisher: redis?.publisher, stopping: shutdownSignal.signal });
 
 const server = app.listen(config.PORT, () => logger.info({ port: config.PORT, ai: config.AI_PROVIDER }, "api listening"));
 
@@ -17,7 +28,11 @@ function shutdown(signal: string) {
   stopping = true;
   logger.info({ signal }, "shutting down");
   const force = setTimeout(() => process.exit(1), 10_000).unref();
+  shutdownSignal.abort();
   server.close(async () => {
+    await queues?.close().catch(() => {});
+    await hub?.close();
+    await Promise.all([redis?.connection.quit(), redis?.publisher.quit()].map((p) => p?.catch(() => {})));
     await pool.end().catch(() => {});
     clearTimeout(force);
     process.exit(0);

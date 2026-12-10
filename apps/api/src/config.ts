@@ -43,6 +43,20 @@ const schema = z.object({
   ANALYTICS_SERVICE_SECRET: z.string().default(""),
   ANALYTICS_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).default(5_000),
   ANALYTICS_BRIEFING_TIMEOUT_MS: z.coerce.number().int().positive().max(120_000).default(45_000),
+  // Redis for queues and real-time updates (Assessment 07). Empty: no jobs, no live updates; everything else works.
+  REDIS_URL: z.union([z.literal(""), z.string().regex(/^rediss?:\/\//, "must start with redis:// or rediss://")]).default(""),
+  // Prefix for every queue key, so environments (and tests) can share one Redis safely.
+  QUEUE_PREFIX: z.string().regex(/^[a-z0-9:_-]+$/).default("ws"),
+  JOB_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  JOB_BACKOFF_MS: z.coerce.number().int().min(10).max(60_000).default(1_000),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+  OUTBOX_POLL_MS: z.coerce.number().int().min(50).max(60_000).default(2_000),
+  REMINDER_EVERY_MINUTES: z.coerce.number().int().min(1).max(1440).default(60),
+  // Agent workflows (AI extension). Empty: switched off.
+  AI_AGENTS: z.string().default("triage"),
+  AGENT_MAX_ACTIONS: z.coerce.number().int().min(1).max(20).default(8),
+  AGENT_PLAN_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
+  AGENT_APPROVAL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
 }).superRefine((c, ctx) => {
   if (!c.ANALYTICS_URL) return;
   if (c.ANALYTICS_SERVICE_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must be at least 32 characters when ANALYTICS_URL is set" });

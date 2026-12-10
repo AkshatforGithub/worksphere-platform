@@ -19,9 +19,10 @@ export async function listComments(ctx: Ctx, taskId: string) {
   return repo.listComments(ctx.db, ctx.user.orgId, taskId);
 }
 
-export async function addComment(ctx: Ctx, taskId: string, body: string) {
+/** `id` lets a caller that may retry (the agent) choose a stable id, so a repeat is detectable. */
+export async function addComment(ctx: Ctx, taskId: string, body: string, opts: { id?: string } = {}) {
   const task = await taskOrThrow(ctx, taskId);
-  const id = newId("cmt");
+  const id = opts.id ?? newId("cmt");
   await ctx.db.transaction(async (tx) => {
     await repo.insertComment(tx, { id, orgId: ctx.user.orgId, taskId, authorId: ctx.user.id, body });
     await recordActivity(tx, ctx, { projectId: task.projectId, taskId, type: "comment.added", data: { commentId: id } });

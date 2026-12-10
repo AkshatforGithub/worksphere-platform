@@ -28,6 +28,7 @@ export function authenticate({ db, config }: Deps): RequestHandler {
     const [user] = session ? await db.select().from(users).where(eq(users.id, claims.sub)).limit(1) : [];
     if (!session || !user) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
     req.sessionId = session.id;
+    req.tokenExpiresAt = verified.expiresAt;
 
     if (claims.role === "platform_admin") {
       if (!user.isPlatformAdmin || claims.orgId !== null) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
