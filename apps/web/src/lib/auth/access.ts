@@ -20,6 +20,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { prefix: "/dashboard", roles: WORKSPACE_ROLES },
   { prefix: "/projects", roles: WORKSPACE_ROLES },
   { prefix: "/my-tasks", roles: WORKSPACE_ROLES },
+  { prefix: "/api/assistant", roles: WORKSPACE_ROLES },
 ];
 
 function matches(pathname: string, prefix: string): boolean {

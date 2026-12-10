@@ -41,9 +41,16 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 export async function getProjectWithTasks(projectId: string): Promise<{ project: Project; tasks: TaskView[] }> {
   const user = await requireOrgUser();
   await simulateLatency();
-  const project = db.projects.find((p) => p.id === projectId && p.orgId === user.orgId);
-  if (!project) notFound();
-  const tasks = db.tasks.filter((t) => t.projectId === project.id && t.orgId === user.orgId).map(toTaskView);
+  const records = findProjectRecords(user.orgId, projectId);
+  if (!records) notFound();
+  return records;
+}
+
+/** A project and its tasks, only if the project belongs to `orgId`; otherwise null. */
+export function findProjectRecords(orgId: string, projectId: string): { project: Project; tasks: TaskView[] } | null {
+  const project = db.projects.find((p) => p.id === projectId && p.orgId === orgId);
+  if (!project) return null;
+  const tasks = db.tasks.filter((t) => t.projectId === project.id && t.orgId === orgId).map(toTaskView);
   return { project, tasks };
 }
 

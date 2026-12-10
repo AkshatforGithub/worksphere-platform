@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getCookie, RedirectError, signInAs, signOut } from "../../tests/helpers/next-mocks";
-import { createProjectAction, inviteMemberAction, signInAction, signOutAction } from "./actions";
+import { assistantFeedbackAction, createProjectAction, inviteMemberAction, signInAction, signOutAction } from "./actions";
 import { db, resetMockDb } from "./mock/db";
 
 vi.mock("next/headers", async () => (await import("../../tests/helpers/next-mocks")).headersMock);
@@ -140,5 +140,32 @@ describe("signInAction / signOutAction (mock auth)", () => {
     await signInAs("u_member");
     await expect(signOutAction()).rejects.toThrow(RedirectError);
     expect(getCookie()).toBeUndefined();
+  });
+});
+
+describe("assistantFeedbackAction", () => {
+  const answer = (userId: string, orgId = "org_acme") => ({
+    id: `ans_${userId}`, orgId, projectId: "p_platform", userId, provider: "fake", model: "fake-fixture",
+    promptVersion: "assistant.v1", status: "completed" as const, latencyMs: 5, createdAt: "2026-12-10T00:00:00Z", feedback: null,
+  });
+
+  it("stores a rating and a correction on the caller's own answer", async () => {
+    db.assistantAnswers.push(answer("u_member"));
+    await signInAs("u_member");
+    const result = await assistantFeedbackAction({ answerId: "ans_u_member", rating: "down", correction: "  Two are overdue.  " });
+    expect(result).toEqual({ ok: true, data: { rating: "down", correction: "Two are overdue." } });
+    expect(db.assistantAnswers[0].feedback).toMatchObject({ rating: "down", correction: "Two are overdue." });
+  });
+
+  it("can't rate someone else's answer", async () => {
+    db.assistantAnswers.push(answer("u_pm"));
+    await signInAs("u_member");
+    expect(await assistantFeedbackAction({ answerId: "ans_u_pm", rating: "up" })).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(db.assistantAnswers[0].feedback).toBeNull();
+  });
+
+  it("rejects an unknown rating", async () => {
+    await signInAs("u_member");
+    expect(await assistantFeedbackAction({ answerId: "x", rating: "meh" })).toMatchObject({ ok: false, code: "VALIDATION" });
   });
 });

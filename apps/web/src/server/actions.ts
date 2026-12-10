@@ -8,6 +8,7 @@ import { canAccess, homeFor, safeNextPath } from "@/lib/auth/access";
 import { can } from "@/lib/auth/roles";
 import { fail, ok, validationFailure, type ActionResult } from "@/lib/action-result";
 import { createProjectSchema, inviteMemberSchema, loginSchema } from "@/lib/schemas";
+import { feedbackSchema } from "@/server/ai/assistant";
 import { endSession, getSessionUser, startSession } from "@/server/auth/session";
 import { db, newId, simulateLatency } from "@/server/mock/db";
 
@@ -80,4 +81,26 @@ export async function inviteMemberAction(input: unknown): Promise<ActionResult<{
   // Assessment 08 sends the invitation email; here it is only recorded.
   db.invitations.push({ id: newId("inv"), orgId, email, role, invitedBy: user.id, createdAt: new Date().toISOString() });
   return ok({ email });
+}
+
+/**
+ * Feedback on an assistant answer: a rating and an optional correction. Only
+ * the person who asked can rate their own answer.
+ */
+export async function assistantFeedbackAction(
+  input: unknown,
+): Promise<ActionResult<{ rating: "up" | "down"; correction: string | null }>> {
+  const user = await getSessionUser();
+  if (!user || !user.orgId) return fail("UNAUTHENTICATED", "Your session has expired. Sign in again.");
+
+  const parsed = feedbackSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+
+  const answer = db.assistantAnswers.find(
+    (a) => a.id === parsed.data.answerId && a.orgId === user.orgId && a.userId === user.id,
+  );
+  if (!answer) return fail("NOT_FOUND", "That answer is no longer available.");
+
+  answer.feedback = { rating: parsed.data.rating, correction: parsed.data.correction, at: new Date().toISOString() };
+  return ok({ rating: answer.feedback.rating, correction: answer.feedback.correction });
 }

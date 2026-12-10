@@ -29,7 +29,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // API callers get a JSON status, not an HTML redirect.
+  const isApi = pathname.startsWith("/api/");
+
   if (!session) {
+    if (isApi) return NextResponse.json({ error: { code: "UNAUTHENTICATED", message: "Sign in first." } }, { status: 401 });
     const login = new URL("/login", request.url);
     login.searchParams.set("next", `${pathname}${search}`);
     const res = NextResponse.redirect(login);
@@ -39,6 +43,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!canAccess(session.role, pathname)) {
+    if (isApi) return NextResponse.json({ error: { code: "FORBIDDEN", message: "Not allowed." } }, { status: 403 });
     return NextResponse.redirect(new URL("/forbidden", request.url));
   }
 

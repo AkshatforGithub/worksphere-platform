@@ -48,12 +48,31 @@ export type Invitation = {
   createdAt: string;
 };
 
+/**
+ * Metadata about each assistant answer: enough to trace it and attach feedback.
+ * The question and answer text are not stored; a user's correction is.
+ */
+export type AssistantAnswer = {
+  id: string;
+  orgId: string;
+  projectId: string;
+  userId: string;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  status: "completed" | "failed" | "cancelled";
+  latencyMs: number;
+  createdAt: string;
+  feedback: { rating: "up" | "down"; correction: string | null; at: string } | null;
+};
+
 type Store = {
   organizations: Organization[];
   users: User[];
   projects: Project[];
   tasks: Task[];
   invitations: Invitation[];
+  assistantAnswers: AssistantAnswer[];
 };
 
 function seed(): Store {
@@ -108,7 +127,7 @@ function seed(): Store {
     t("t9", "p_portal", 13, "SSO requirements doc", "todo", "high", "u_owner", "2027-01-05"),
     t("t10", "p_fleet", 7, "Globex-only: GPS ingest", "todo", "high", "u_gmember", "2026-12-30", "org_globex"),
   ];
-  return { organizations, users, projects, tasks, invitations: [] };
+  return { organizations, users, projects, tasks, invitations: [], assistantAnswers: [] };
 }
 
 // Keep one store across hot reloads in development.
