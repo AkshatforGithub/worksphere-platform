@@ -1,0 +1,105 @@
+# Assessment 01 — automated checks
+# Captured 2026-12-10T08:02Z · node v24.11.1
+
+$ npm run typecheck
+ok (no type errors)
+
+$ npm run lint
+ok (no lint errors)
+
+$ npm test -- --reporter=verbose
+
+ RUN  v5.1.2 /home/akshat/Documents/Worksphere/apps/web
+
+ ✓ src/lib/auth/session-token.test.ts > session tokens > round-trips a valid token 21ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > rejects a token whose payload was edited (role escalation attempt) 3ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > rejects a token signed with a different secret 3ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > rejects an expired token 3ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input undefined 1ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input null 0ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input "" 0ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input "garbage" 0ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input "a.b.c" 1ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input "!!!.???" 1ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > returns null for malformed input "e30.e30" 1ms
+ ✓ src/lib/auth/session-token.test.ts > session tokens > refuses to work with a short secret 2ms
+ ✓ src/proxy.test.ts > proxy > sends anonymous visitors to /login and remembers where they were going 11ms
+ ✓ src/proxy.test.ts > proxy > blocks a member from the admin console 12ms
+ ✓ src/proxy.test.ts > proxy > blocks a member from the owner-only members page 3ms
+ ✓ src/proxy.test.ts > proxy > lets an admin into the console 3ms
+ ✓ src/proxy.test.ts > proxy > redirects / to the role's home 4ms
+ ✓ src/proxy.test.ts > proxy > sends a signed-in user away from /login 2ms
+ ✓ src/proxy.test.ts > proxy > treats a tampered cookie as signed out and clears it 4ms
+ ✓ src/proxy.test.ts > proxy > denies unknown routes to signed-in users 3ms
+ ✓ src/server/actions.test.ts > createProjectAction > creates a project in the caller's organization (success path) 19ms
+ ✓ src/server/actions.test.ts > createProjectAction > refuses a member even though the request is well-formed (authorization) 2ms
+ ✓ src/server/actions.test.ts > createProjectAction > refuses an anonymous caller 1ms
+ ✓ src/server/actions.test.ts > createProjectAction > returns field errors for invalid input (validation) 5ms
+ ✓ src/server/actions.test.ts > createProjectAction > treats empty optional fields sent as null/undefined as 'not set' 5ms
+ ✓ src/server/actions.test.ts > createProjectAction > rejects a non-object payload without crashing 2ms
+ ✓ src/server/actions.test.ts > createProjectAction > reports a duplicate key as a conflict (failure path) 2ms
+ ✓ src/server/actions.test.ts > createProjectAction > allows the same key in a different organization (keys are unique per tenant) 2ms
+ ✓ src/server/actions.test.ts > inviteMemberAction > records an invitation for an owner 4ms
+ ✓ src/server/actions.test.ts > inviteMemberAction > refuses project managers 3ms
+ ✓ src/server/actions.test.ts > inviteMemberAction > does not let an owner invite someone as owner or platform admin 3ms
+ ✓ src/server/actions.test.ts > inviteMemberAction > rejects duplicates: existing members and repeat invitations 3ms
+ ✓ src/server/actions.test.ts > signInAction / signOutAction (mock auth) > issues a session and sends the user home 2ms
+ ✓ src/server/actions.test.ts > signInAction / signOutAction (mock auth) > honours a safe `next` the role can open, ignores others 3ms
+ ✓ src/server/actions.test.ts > signInAction / signOutAction (mock auth) > gives the same generic error for unknown accounts 1ms
+ ✓ src/server/actions.test.ts > signInAction / signOutAction (mock auth) > validates the email format 1ms
+ ✓ src/server/actions.test.ts > signInAction / signOutAction (mock auth) > clears the session on sign-out 1ms
+ ✓ src/server/data/workspace.test.ts > tenant isolation > lists only the caller's organization's projects 25ms
+ ✓ src/server/data/workspace.test.ts > tenant isolation > returns 404 (not 403) for another organization's project id 3ms
+ ✓ src/server/data/workspace.test.ts > tenant isolation > lets the other organization open its own project 2ms
+ ✓ src/server/data/workspace.test.ts > tenant isolation > my tasks only contains tasks assigned to me in my org 2ms
+ ✓ src/server/data/workspace.test.ts > tenant isolation > member lists never leak users from other organizations 2ms
+ ✓ src/server/data/workspace.test.ts > role checks in loaders > redirects a member away from the members list 2ms
+ ✓ src/server/data/workspace.test.ts > role checks in loaders > only platform admins can list organizations 2ms
+ ✓ src/server/data/workspace.test.ts > role checks in loaders > a platform admin has no organization, so workspace loaders refuse them 2ms
+ ✓ src/server/data/workspace.test.ts > role checks in loaders > anonymous and forged sessions are sent to /login 1ms
+ ✓ src/server/data/workspace.test.ts > role checks in loaders > a valid token for a user whose role changed is no longer accepted 3ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > platform_admin → /admin is true 3ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > platform_admin → /dashboard is false 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > org_owner → /admin is false 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > org_owner → /members is true 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > org_owner → /projects/p_platform is true 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > project_manager → /members is false 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > project_manager → /projects is true 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > member → /admin is false 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > member → /members is false 1ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > member → /my-tasks is true 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > member → /dashboard is true 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > denies unknown paths by default 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > does not treat a prefix lookalike as a match 0ms
+ ✓ src/lib/auth/access.test.ts > canAccess (route policy) > allows public pages for everyone 0ms
+ ✓ src/lib/auth/access.test.ts > navFor (role-specific navigation) > only lists pages the role can open 1ms
+ ✓ src/lib/auth/access.test.ts > navFor (role-specific navigation) > shows Members to owners only 2ms
+ ✓ src/lib/auth/access.test.ts > navFor (role-specific navigation) > gives platform admins the console only 2ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > sends admins to the console and everyone else to the dashboard 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target "//evil.example" 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target "https://evil.example" 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target "/\\evil.example" 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target "javascript:alert(1)" 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target "" 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > rejects unsafe redirect target null 0ms
+ ✓ src/lib/auth/access.test.ts > homeFor / safeNextPath > accepts same-site paths 0ms
+ ✓ src/lib/auth/access.test.ts > can (action permissions) > lets owners and PMs create projects but not members 0ms
+ ✓ src/lib/auth/access.test.ts > can (action permissions) > lets only owners invite 0ms
+ ✓ src/components/ui/feedback.test.tsx > route error boundary > shows a safe message and the digest, never the raw error 57ms
+ ✓ src/components/ui/feedback.test.tsx > TextField > describes the field with its hint when there is no error 8ms
+ ✓ src/components/ui/feedback.test.tsx > TextField > links the label, hint and error for assistive tech 5ms
+ ✓ src/components/layout/sidebar-nav.test.tsx > SidebarNav > renders the owner's navigation including Members 44ms
+ ✓ src/components/layout/sidebar-nav.test.tsx > SidebarNav > does not offer Members or the admin console to a member 9ms
+ ✓ src/components/layout/sidebar-nav.test.tsx > SidebarNav > marks the current section with aria-current, including nested pages 5ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > submits valid input and confirms (success path) 133ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > blocks an invalid email before calling the server (invalid input) 54ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > shows a server-side field error on the field (conflict) 48ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > shows the server's message when permission is denied (authorization) 35ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > shows a safe message when the request itself fails (failure path) 37ms
+ ✓ src/features/members/invite-member-form.test.tsx > InviteMemberForm > disables the button while the request is in flight 51ms
+
+ Test Files  8 passed (8)
+      Tests  86 passed (86)
+   Start at  13:32:05
+   Duration  1.32s (setup 34%, environment 33%, import 14%, tests 14%, transform 4%, worker 1%)
+

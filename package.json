@@ -1,0 +1,19 @@
+{
+  "name": "worksphere",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WorkSphere — multi-tenant project management & workflow automation platform",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "lint": "npm run lint -w web",
+    "typecheck": "npm run typecheck -w web",
+    "test": "npm run test -w web"
+  }
+}

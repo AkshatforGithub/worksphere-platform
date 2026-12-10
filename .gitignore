@@ -1,0 +1,41 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# builds
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# env & secrets (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# test artifacts
+playwright-report/
+test-results/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# local-only planning notes (not part of the submission)
+docs/superpowers/
+**/plans/
+PLAN.md
+*.plan.md

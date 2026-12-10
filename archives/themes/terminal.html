@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkSphere theme — Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared/base.css">
+<style>
+/* Terminal — high contrast dev-tool feel. Mono headings, amber accent, square edges. */
+:root {
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-heading: "IBM Plex Mono", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --h1-size: 22px; --h1-tracking: 0;
+  --radius: 2px; --radius-sm: 2px;
+
+  /* light variant */
+  --bg: #fafaf7; --surface: #ffffff; --surface-2: #f0f0ea;
+  --border: #1a1a1a; --text: #1f1f1f; --text-strong: #000000; --text-muted: #5f5f58;
+  --accent: #b45309; --accent-contrast: #ffffff; --accent-soft: #fdecc8;
+  --ok: #15803d; --ok-soft: #d9f5df; --warn: #9a3412; --warn-soft: #fde2cf;
+  --danger: #c1121f; --danger-soft: #fbd9dc;
+  --sidebar-bg: #f0f0ea; --sidebar-text: #333; --sidebar-strong: #000;
+  --sidebar-hover: #e4e4dc; --sidebar-active: #000; --sidebar-active-text: #fbbf24;
+  --column-bg: transparent; --column-border: #1a1a1a; --avatar-bg: #000; --avatar-text: #fbbf24;
+  --shadow: 3px 3px 0 #1a1a1a;
+}
+[data-mode="dark"] {
+  --bg: #0a0a0a; --surface: #111111; --surface-2: #1a1a1a;
+  --border: #2e2e2e; --text: #d4d4c8; --text-strong: #fafaf0; --text-muted: #8a8a7e;
+  --accent: #fbbf24; --accent-contrast: #0a0a0a; --accent-soft: rgba(251, 191, 36, .12);
+  --ok: #4ade80; --ok-soft: rgba(74, 222, 128, .1); --warn: #fb923c; --warn-soft: rgba(251, 146, 60, .12);
+  --danger: #f87171; --danger-soft: rgba(248, 113, 113, .12);
+  --sidebar-bg: #0a0a0a; --sidebar-text: #a3a397; --sidebar-strong: #fafaf0;
+  --sidebar-hover: #161616; --sidebar-active: #1c1a10; --sidebar-active-text: #fbbf24;
+  --column-bg: #0d0d0d; --column-border: #222; --avatar-bg: #1c1a10; --avatar-text: #fbbf24;
+  --shadow: none;
+}
+.project-head h1::before { content: "~/ "; color: var(--accent); }
+.column h3, .nav-label, .badge, .btn { font-family: var(--font-mono); text-transform: lowercase; }
+.column h3::before { content: "# "; color: var(--text-muted); }
+.badge { border-radius: 0; }
+.card .title { font-weight: 600; }
+.progress { border-radius: 0; }
+</style>
+</head>
+<body>
+<script src="shared/screen.js"></script>
+</body>
+</html>

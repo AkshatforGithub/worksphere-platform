@@ -1,0 +1,161 @@
+{
+  "results": [
+    {
+      "name": "anonymous /projects → login with next",
+      "actual": "/login?next=%2Fprojects",
+      "expected": "/login?next=%2Fprojects",
+      "pass": true
+    },
+    {
+      "name": "login shows validation error",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "owner lands on dashboard",
+      "actual": "/dashboard",
+      "expected": "/dashboard",
+      "pass": true
+    },
+    {
+      "name": "owner sees Members nav",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "owner /members ok",
+      "actual": "/members",
+      "expected": "/members",
+      "pass": true
+    },
+    {
+      "name": "invite duplicate shows conflict",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "invite success appears in pending list",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "owner /admin → forbidden",
+      "actual": "/forbidden",
+      "expected": "/forbidden",
+      "pass": true
+    },
+    {
+      "name": "owner opening other tenant's project → 404",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "pm lands on dashboard",
+      "actual": "/dashboard",
+      "expected": "/dashboard",
+      "pass": true
+    },
+    {
+      "name": "pm /members → forbidden",
+      "actual": "/forbidden",
+      "expected": "/forbidden",
+      "pass": true
+    },
+    {
+      "name": "pm /projects ok",
+      "actual": "/projects",
+      "expected": "/projects",
+      "pass": true
+    },
+    {
+      "name": "create project shows field errors",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "created project appears in list",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "pm opens board",
+      "actual": "/projects/p_platform",
+      "expected": "/projects/p_platform",
+      "pass": true
+    },
+    {
+      "name": "member lands on dashboard",
+      "actual": "/dashboard",
+      "expected": "/dashboard",
+      "pass": true
+    },
+    {
+      "name": "member has no Members nav",
+      "actual": false,
+      "expected": false,
+      "pass": true
+    },
+    {
+      "name": "member /projects hides create form",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    },
+    {
+      "name": "member /my-tasks ok",
+      "actual": "/my-tasks",
+      "expected": "/my-tasks",
+      "pass": true
+    },
+    {
+      "name": "member /admin → forbidden",
+      "actual": "/forbidden",
+      "expected": "/forbidden",
+      "pass": true
+    },
+    {
+      "name": "member /members → forbidden",
+      "actual": "/forbidden",
+      "expected": "/forbidden",
+      "pass": true
+    },
+    {
+      "name": "admin lands on console",
+      "actual": "/admin",
+      "expected": "/admin",
+      "pass": true
+    },
+    {
+      "name": "admin /dashboard → forbidden",
+      "actual": "/forbidden",
+      "expected": "/forbidden",
+      "pass": true
+    },
+    {
+      "name": "theme toggle persisted",
+      "actual": "light",
+      "expected": "light",
+      "pass": true
+    },
+    {
+      "name": "sign out → login",
+      "actual": "/login",
+      "expected": "/login",
+      "pass": true
+    },
+    {
+      "name": "after sign-out /dashboard → login",
+      "actual": true,
+      "expected": true,
+      "pass": true
+    }
+  ],
+  "consoleErrors": []
+}
