@@ -7,5 +7,7 @@ export function assistantRoutes(deps: Deps): Router {
   const c = assistantController(deps);
   return Router()
     .post("/projects/:projectId/assistant/answers", requireOrg(), c.ask)
-    .post("/assistant/answers/:id/feedback", requireOrg(), c.feedback);
+    .post("/assistant/answers/:id/feedback", requireOrg(), c.feedback)
+    .post("/assistant/actions/:id/confirm", requireOrg(), c.confirmAction)
+    .post("/assistant/actions/:id/reject", requireOrg(), c.rejectAction);
 }

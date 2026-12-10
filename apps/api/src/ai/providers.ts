@@ -7,14 +7,22 @@ import type { Config } from "../config.js";
 import type { ProjectContext } from "./context.js";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
+/** A tool the model may ask to use, described as JSON Schema (OpenAI "function" format). */
+export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
 export type ChatRequest = {
   system: string;
   messages: ChatMessage[];
   context: ProjectContext;
   maxOutputTokens: number;
   signal: AbortSignal;
+  /** Only allowlisted tools are ever offered. Empty or missing: none. */
+  tools?: ToolSpec[];
 };
-export type ChatChunk = { type: "text"; text: string } | { type: "usage"; inputTokens: number; outputTokens: number };
+export type ChatChunk =
+  | { type: "text"; text: string }
+  | { type: "usage"; inputTokens: number; outputTokens: number }
+  /** The model asks to use a tool. `arguments` is raw JSON text from the model: untrusted. */
+  | { type: "tool_call"; name: string; arguments: string };
 
 export interface ChatProvider {
   readonly name: string;
@@ -52,7 +60,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
     private readonly apiKey: string,
   ) {}
 
-  async *stream({ system, messages, maxOutputTokens, signal }: ChatRequest): AsyncIterable<ChatChunk> {
+  async *stream({ system, messages, maxOutputTokens, signal, tools }: ChatRequest): AsyncIterable<ChatChunk> {
     let res: Response;
     try {
       res = await fetch(`${this.baseUrl}/chat/completions`, {
@@ -65,6 +73,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
           temperature: 0.2,
           max_tokens: maxOutputTokens,
           messages: [{ role: "system", content: system }, ...messages],
+          ...(tools?.length ? { tools: tools.map((t) => ({ type: "function", function: t })), tool_choice: "auto" } : {}),
         }),
         signal,
       });
@@ -81,9 +90,18 @@ export class OpenAICompatibleProvider implements ChatProvider {
 
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
+    // Tool calls arrive in pieces (name first, arguments in fragments), keyed by index.
+    const calls = new Map<number, { name: string; arguments: string }>();
+    const flushCalls = function* (): Generator<ChatChunk> {
+      for (const c of calls.values()) if (c.name) yield { type: "tool_call", name: c.name, arguments: c.arguments };
+      calls.clear();
+    };
     while (true) {
       const { value, done } = await reader.read();
-      if (done) return;
+      if (done) {
+        yield* flushCalls();
+        return;
+      }
       buffer += value;
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
@@ -91,8 +109,14 @@ export class OpenAICompatibleProvider implements ChatProvider {
         const data = line.trim();
         if (!data.startsWith("data:")) continue;
         const payload = data.slice(5).trim();
-        if (payload === "[DONE]") return;
-        let json: { choices?: { delta?: { content?: unknown } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+        if (payload === "[DONE]") {
+          yield* flushCalls();
+          return;
+        }
+        let json: {
+          choices?: { delta?: { content?: unknown; tool_calls?: { index?: number; function?: { name?: unknown; arguments?: unknown } }[] } }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
         try {
           json = JSON.parse(payload);
         } catch {
@@ -100,6 +124,13 @@ export class OpenAICompatibleProvider implements ChatProvider {
         }
         const text = json.choices?.[0]?.delta?.content;
         if (typeof text === "string" && text) yield { type: "text", text };
+        for (const part of json.choices?.[0]?.delta?.tool_calls ?? []) {
+          const call = calls.get(part.index ?? 0) ?? { name: "", arguments: "" };
+          if (typeof part.function?.name === "string") call.name += part.function.name;
+          if (typeof part.function?.arguments === "string") call.arguments += part.function.arguments;
+          if (call.arguments.length > 8000) throw new ProviderError("bad_response", "tool arguments too long");
+          calls.set(part.index ?? 0, call);
+        }
         if (json.usage) yield { type: "usage", inputTokens: json.usage.prompt_tokens ?? 0, outputTokens: json.usage.completion_tokens ?? 0 };
       }
     }
@@ -111,8 +142,15 @@ export class FakeProvider implements ChatProvider {
   readonly model = "fake-fixture";
   constructor(private readonly delayMs = process.env.NODE_ENV === "test" ? 0 : 25) {}
 
-  async *stream({ messages, context, signal }: ChatRequest): AsyncIterable<ChatChunk> {
+  async *stream({ messages, context, signal, tools }: ChatRequest): AsyncIterable<ChatChunk> {
     const question = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const proposal = tools?.some((t) => t.name === "create_task") ? fakeTaskProposal(question) : null;
+    if (proposal) {
+      yield { type: "text", text: `I can add "${proposal.title}" to ${context.projectName}. Check the details and confirm to create it.` };
+      yield { type: "tool_call", name: "create_task", arguments: JSON.stringify(proposal) };
+      yield { type: "usage", inputTokens: Math.ceil(context.text.length / 4), outputTokens: 30 };
+      return;
+    }
     const answer = fakeAnswer(question, context);
     for (const word of answer.split(/(?<= )/)) {
       if (signal.aborted) return;
@@ -121,6 +159,20 @@ export class FakeProvider implements ChatProvider {
     }
     yield { type: "usage", inputTokens: Math.ceil(context.text.length / 4), outputTokens: Math.ceil(answer.length / 4) };
   }
+}
+
+/**
+ * "Create a task to update the SSO doc, high priority, due 2027-01-20"
+ * → { title: "Update the SSO doc", priority: "high", dueDate: "2027-01-20" }.
+ */
+export function fakeTaskProposal(question: string): { title: string; priority?: string; dueDate?: string } | null {
+  const m = question.match(/\b(?:create|add|make|open)\s+(?:a\s+|an\s+)?(?:new\s+)?task\b(?:\s+(?:to|for|called|named|:))?\s*["“]?([^"”,.\n]+)["”]?/i);
+  if (!m) return null;
+  const title = m[1].trim().replace(/^./, (c) => c.toUpperCase());
+  if (title.length < 2) return null;
+  const priority = question.match(/\b(low|medium|high)\s+priority\b/i)?.[1]?.toLowerCase();
+  const dueDate = question.match(/\bdue\s+(\d{4}-\d{2}-\d{2})\b/i)?.[1];
+  return { title: title.slice(0, 200), ...(priority ? { priority } : {}), ...(dueDate ? { dueDate } : {}) };
 }
 
 export function fakeAnswer(question: string, context: ProjectContext): string {

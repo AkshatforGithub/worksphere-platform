@@ -22,6 +22,14 @@ const schema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(4000).default(700),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  // Safety limits and allowlists (Assessment 04).
+  AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  AI_RATE_LIMIT_PER_DAY: z.coerce.number().int().positive().default(200),
+  // Tools the assistant may propose (comma-separated). Empty: answers only, no proposals.
+  AI_TOOLS: z.string().default("create_task"),
+  // Content search may return. Any of: project, task, comment.
+  AI_DATA_SOURCES: z.string().default("project,task,comment"),
+  AI_PROPOSAL_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
   // Search over project content (Assessment 03). "local" needs no key.
   EMBEDDING_PROVIDER: z.enum(["local", "openai-compatible"]).default("local"),
   EMBEDDING_BASE_URL: z.string().url().default("https://api.openai.com/v1"),

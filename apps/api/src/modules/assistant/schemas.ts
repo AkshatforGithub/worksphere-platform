@@ -53,7 +53,23 @@ export const streamEvent = z.discriminatedUnion("type", [
     notes: z.array(z.object({ ref: z.string(), sourceType: z.enum(["project", "task", "comment"]), score: z.number() })),
   }),
   z.object({ type: z.literal("delta"), text: z.string() }),
-  z.object({ type: z.literal("done"), citations: z.array(z.string()), unknownKeys: z.array(z.string()) }),
+  // A proposed change waiting for the user's decision; nothing has happened yet.
+  z.object({
+    type: z.literal("proposal"),
+    actionId: z.string(),
+    tool: z.string(),
+    summary: z.string(),
+    args: z.record(z.string(), z.unknown()),
+    expiresAt: z.string(),
+  }),
+  z.object({
+    type: z.literal("done"),
+    citations: z.array(z.string()),
+    unknownKeys: z.array(z.string()),
+    // What output filtering removed, and how many model tool calls were refused.
+    redacted: z.array(z.enum(["link", "email", "secret", "number"])),
+    blockedActions: z.number().int().min(0),
+  }),
   z.object({ type: z.literal("error"), code: z.enum(["UNAVAILABLE", "TIMEOUT", "BAD_OUTPUT"]), message: z.string() }),
 ]);
 export type StreamEvent = z.infer<typeof streamEvent>;

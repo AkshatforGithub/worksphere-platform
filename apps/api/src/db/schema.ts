@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   date,
   index,
   integer,
@@ -375,4 +376,37 @@ export const refreshTokens = pgTable(
     replacedBy: text("replaced_by"),
   },
   (t) => [index("refresh_tokens_session_idx").on(t.sessionId)],
+);
+
+/**
+ * What the assistant proposed and what happened to it. Every tool call the
+ * model makes is recorded here, including blocked ones; only the person who
+ * asked can confirm or dismiss a proposal.
+ */
+export const assistantActions = pgTable(
+  "assistant_actions",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    answerId: text("answer_id").notNull().references(() => assistantAnswers.id, { onDelete: "cascade" }),
+    proposedFor: text("proposed_for").notNull().references(() => users.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    // Validated arguments for proposals; for blocked calls, a trimmed copy of what the model sent.
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    summary: text("summary").notNull(),
+    status: text("status").notNull(),
+    blockReason: text("block_reason"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    result: jsonb("result").$type<Record<string, unknown> | null>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.projectId, t.orgId], foreignColumns: [projects.id, projects.orgId], name: "assistant_actions_project_same_org_fk" }).onDelete("cascade"),
+    index("assistant_actions_user_idx").on(t.proposedFor, t.createdAt),
+    check("assistant_actions_status_check", sql`${t.status} in ('proposed', 'confirmed', 'rejected', 'blocked')`),
+    check("assistant_actions_decision_check", sql`(${t.status} in ('confirmed', 'rejected')) = (${t.decidedAt} is not null)`),
+  ],
 );

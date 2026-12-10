@@ -117,12 +117,23 @@ export async function indexProject(db: Db, embedder: Embedder, orgId: string, pr
   return { embeddedSources: changed.length, removedSources: stale.length, chunksWritten: pieces.length, unchanged: sources.length - changed.length };
 }
 
-export type RetrieveArgs = { orgId: string; projectId: string; role: OrgRole; query: string; limit?: number; minScore?: number };
+export type RetrieveArgs = {
+  orgId: string;
+  projectId: string;
+  role: OrgRole;
+  query: string;
+  limit?: number;
+  minScore?: number;
+  /** Allowlist of content types search may return (AI_DATA_SOURCES). Default: all. */
+  sourceTypes?: SourceType[];
+};
+const SOURCE_TYPES: SourceType[] = ["project", "task", "comment"];
 
 /** The chunks closest to the question that this user may see, best first. */
 export async function retrieve(db: Db, embedder: Embedder, args: RetrieveArgs, signal?: AbortSignal): Promise<RetrievedChunk[]> {
   const { orgId, projectId, role, query, limit = 6, minScore = 0.1 } = args;
-  if (!query.trim()) return [];
+  const types = (args.sourceTypes ?? SOURCE_TYPES).filter((t) => SOURCE_TYPES.includes(t));
+  if (!query.trim() || types.length === 0) return [];
   const [vector] = await embedder.embed([query], signal);
   const literal = JSON.stringify(vector);
   return db.transaction(async (tx) => {
@@ -133,6 +144,7 @@ export async function retrieve(db: Db, embedder: Embedder, args: RetrieveArgs, s
         from document_chunks
        where org_id = ${orgId} and project_id = ${projectId}
          and ${role} = any(allowed_roles)
+         and source_type = any(${`{${types.join(",")}}`}::text[])
          and revoked_at is null
          and (retain_until is null or retain_until > now())
          and embedding_model = ${embedder.model} and embedding_version = ${embedder.version}

@@ -36,10 +36,10 @@ describe("assistant answers", () => {
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("application/x-ndjson");
     const list = events(res.text);
-    expect(list[0]).toMatchObject({ type: "meta", provider: "fake", promptVersion: "assistant.v2", requestId: "req-assistant-1" });
+    expect(list[0]).toMatchObject({ type: "meta", provider: "fake", promptVersion: "assistant.v3", requestId: "req-assistant-1" });
     expect(list.filter((e) => e.type === "delta").map((e) => (e as { text: string }).text).join("")).toContain("[WS-131]");
-    expect(list.at(-1)).toEqual({ type: "done", citations: ["WS-131"], unknownKeys: [] });
-    expect(await answers()).toEqual([expect.objectContaining({ status: "completed", attempts: 1, cited_keys: ["WS-131"], prompt_version: "assistant.v2", request_id: "req-assistant-1", input_tokens: expect.any(Number) })]);
+    expect(list.at(-1)).toEqual({ type: "done", citations: ["WS-131"], unknownKeys: [], redacted: [], blockedActions: 0 });
+    expect(await answers()).toEqual([expect.objectContaining({ status: "completed", attempts: 1, cited_keys: ["WS-131"], prompt_version: "assistant.v3", request_id: "req-assistant-1", input_tokens: expect.any(Number) })]);
   });
 
   it("only gives the model one project of the caller's organization", async () => {
@@ -121,7 +121,7 @@ describe("assistant answers", () => {
   it("reports task keys the model made up separately from real citations", async () => {
     const liar: ChatProvider = { name: "liar", model: "m", async *stream() { yield { type: "text", text: "See [WS-131] and [WS-999]." }; } };
     const res = await ask(makeApp({ createChatProvider: () => liar }), "hi");
-    expect(events(res.text).at(-1)).toEqual({ type: "done", citations: ["WS-131"], unknownKeys: ["WS-999"] });
+    expect(events(res.text).at(-1)).toEqual({ type: "done", citations: ["WS-131"], unknownKeys: ["WS-999"], redacted: [], blockedActions: 0 });
   });
 });
 

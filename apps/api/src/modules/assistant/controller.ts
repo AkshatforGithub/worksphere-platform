@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
 import { embedderFromConfig, type Embedder } from "../../ai/embeddings.js";
+import type { SourceType } from "../../ai/knowledge.js";
+import { allowedTools } from "../../ai/tools.js";
+import { enforce } from "../../lib/rate-limit.js";
 import { providerFromConfig, type ChatProvider } from "../../ai/providers.js";
 import { ctxOf } from "../../lib/context.js";
 import { parse } from "../../middleware/validate.js";
@@ -13,6 +16,10 @@ export const assistantController = (deps: Deps) => ({
     service.assertEnabled(deps.config.AI_PROVIDER);
     const ctx = ctxOf(req, deps.db);
     const body = parse(askBody, req.body);
+    // Per person, checked before any work: limits cost and scraping.
+    const limiter = deps.rateLimiter!;
+    enforce(limiter, `assistant:minute:${ctx.user.id}`, { limit: deps.config.AI_RATE_LIMIT_PER_MINUTE, windowMs: 60_000 }, "You're asking questions quickly. Wait a moment and try again.");
+    enforce(limiter, `assistant:day:${ctx.user.id}`, { limit: deps.config.AI_RATE_LIMIT_PER_DAY, windowMs: 86_400_000 }, "You've reached today's question limit for the assistant.");
     // 404 for other organizations' projects happens here, before streaming starts.
     let embedder: Embedder | null = null;
     try {
@@ -20,7 +27,8 @@ export const assistantController = (deps: Deps) => ({
     } catch (err) {
       deps.logger.error({ requestId: req.id, err: String(err) }, "embedder setup failed; answering without search");
     }
-    const context = await service.prepareAnswer(ctx, req.params.projectId, body, { embedder, logger: deps.logger });
+    const sourceTypes = deps.config.AI_DATA_SOURCES.split(",").map((s) => s.trim()).filter((s): s is SourceType => ["project", "task", "comment"].includes(s));
+    const context = await service.prepareAnswer(ctx, req.params.projectId, body, { embedder, logger: deps.logger, sourceTypes });
 
     let provider: ChatProvider | null = null;
     try {
@@ -46,6 +54,7 @@ export const assistantController = (deps: Deps) => ({
       context,
       provider,
       limits: { timeoutMs: deps.config.AI_TIMEOUT_MS, maxOutputTokens: deps.config.AI_MAX_OUTPUT_TOKENS, maxRetries: deps.config.AI_MAX_RETRIES },
+      tools: { allowed: allowedTools(deps.config.AI_TOOLS), proposalTtlMinutes: deps.config.AI_PROPOSAL_TTL_MINUTES },
       signal: abort.signal,
       logger: deps.logger,
     })) {
@@ -53,6 +62,13 @@ export const assistantController = (deps: Deps) => ({
       write(event);
     }
     res.end();
+  },
+  confirmAction: async (req: Request<{ id: string }>, res: Response) => {
+    service.assertEnabled(deps.config.AI_PROVIDER);
+    res.json({ data: await service.confirmAction(ctxOf(req, deps.db), req.params.id, allowedTools(deps.config.AI_TOOLS)) });
+  },
+  rejectAction: async (req: Request<{ id: string }>, res: Response) => {
+    res.json({ data: await service.rejectAction(ctxOf(req, deps.db), req.params.id) });
   },
   feedback: async (req: Request<{ id: string }>, res: Response) => {
     const { rating, correction } = parse(feedbackBody, req.body);
