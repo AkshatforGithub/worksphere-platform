@@ -12,13 +12,15 @@ import { createProjectSchema, inviteMemberSchema, loginSchema } from "@/lib/sche
 import { api, apiAsUser, ApiError, clientInfo } from "@/server/api/client";
 import { endSession, getSessionUser, startSession } from "@/server/auth/session";
 import type { TokenPair } from "@/server/auth/tokens";
+import type { Briefing } from "@/features/analytics/types";
 
 const CODES: readonly ActionErrorCode[] = ["VALIDATION", "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "CONFLICT"];
 
 /** Turns an API error into a form result; anything unexpected becomes a generic message. */
 function fromApiError(err: unknown): ActionResult<never> {
   if (!(err instanceof ApiError)) throw err;
-  if (err.code === "UNAVAILABLE") return fail("INTERNAL", err.message);
+  // Temporary conditions keep the API's own wording ("try again in a moment").
+  if (err.code === "UNAVAILABLE" || err.code === "RATE_LIMITED") return fail("INTERNAL", err.message);
   const code = CODES.includes(err.code as ActionErrorCode) ? (err.code as ActionErrorCode) : "INTERNAL";
   const message = code === "INTERNAL" ? "Something went wrong. Try again." : err.message;
   return fail(code, message, err.details);
@@ -124,6 +126,29 @@ export async function assistantDecisionAction(input: unknown): Promise<ActionRes
   try {
     const { data } = await apiAsUser<{ data: DecisionResult }>(`/assistant/actions/${encodeURIComponent(actionId)}/${decision}`, { method: "POST" });
     return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const briefingSchema = z.object({
+  projectId: z.string().min(1).max(64),
+  focus: z.string().trim().max(300, "Keep the focus under 300 characters").optional(),
+});
+
+/** Asks for an AI health briefing; the API and the analytics service decide how it is produced. */
+export async function projectBriefingAction(input: unknown): Promise<ActionResult<Briefing>> {
+  const parsed = briefingSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  const { projectId, focus } = parsed.data;
+  try {
+    const { data } = await apiAsUser<{ data: { briefing: Briefing } }>(`/projects/${encodeURIComponent(projectId)}/analytics/briefing`, {
+      method: "POST",
+      body: focus ? { focus } : {},
+    });
+    return ok(data.briefing);
   } catch (err) {
     return fromApiError(err);
   }

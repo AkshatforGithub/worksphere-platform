@@ -24,7 +24,7 @@ export type SessionUser = {
   role: Role;
   orgId: string | null;
   orgName: string | null;
-  features: { assistant: boolean; assistantModel: string | null };
+  features: { assistant: boolean; assistantModel: string | null; analytics?: boolean };
 };
 
 /**

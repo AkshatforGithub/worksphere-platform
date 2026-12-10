@@ -6,6 +6,10 @@ import { STATUS_COLUMNS, TaskCard } from "@/features/tasks/task-card";
 import { AssistantDrawer } from "@/features/assistant/assistant-drawer";
 import { requireOrgUser } from "@/server/auth/session";
 import { getProjectWithTasks } from "@/server/data/workspace";
+import { getProjectHealth } from "@/server/data/analytics";
+import { HealthCard } from "@/features/analytics/health-card";
+import { BriefingPanel } from "@/features/analytics/briefing-panel";
+import { projectBriefingAction } from "@/server/actions";
 
 export const metadata: Metadata = { title: "Project board" };
 
@@ -46,6 +50,12 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
           />
         ) : null}
       </div>
+      {/* Analytics is optional too: it loads on its own and the board never waits for it. */}
+      {user.features.analytics ? (
+        <Suspense fallback={<Card className="mb-5 py-3 text-muted">loading health…</Card>}>
+          <ProjectHealth projectId={project.id} />
+        </Suspense>
+      ) : null}
       {project.milestone ? (
         <Card className="mb-5 flex flex-wrap items-center gap-4 py-3">
           <p className="font-semibold text-strong">milestone · {project.milestone.name}</p>
@@ -84,5 +94,14 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
         })}
       </div>
     </>
+  );
+}
+
+async function ProjectHealth({ projectId }: { projectId: string }) {
+  const result = await getProjectHealth(projectId);
+  return (
+    <HealthCard result={result}>
+      {result.state === "ok" ? <BriefingPanel projectId={projectId} briefingAction={projectBriefingAction} /> : null}
+    </HealthCard>
   );
 }
