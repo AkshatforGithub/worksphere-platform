@@ -9,7 +9,9 @@ import { getProjectWithTasks } from "@/server/data/workspace";
 import { getProjectHealth } from "@/server/data/analytics";
 import { HealthCard } from "@/features/analytics/health-card";
 import { BriefingPanel } from "@/features/analytics/briefing-panel";
-import { approveTriageAction, cancelTriageAction, getAgentRunAction, projectBriefingAction, startTriageAction } from "@/server/actions";
+import { approveTriageAction, assistantDecisionAction, cancelTriageAction, getAgentRunAction, listPendingActionsAction, projectBriefingAction, startTriageAction } from "@/server/actions";
+import { listPendingActions } from "@/server/data/integrations";
+import { PendingChanges } from "@/features/integrations/pending-changes";
 import { getLatestRun } from "@/server/data/agents";
 import { TriagePanel } from "@/features/agents/triage-panel";
 
@@ -58,6 +60,10 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
           <ProjectHealth projectId={project.id} />
         </Suspense>
       ) : null}
+      {/* Changes the assistant or a connected AI client proposed for this person; hidden when there are none. */}
+      <Suspense fallback={null}>
+        <Pending projectId={project.id} />
+      </Suspense>
       {/* The triage agent needs background jobs; owners and project managers only (the API enforces both). */}
       {user.features.agents?.includes("triage") && (user.role === "org_owner" || user.role === "project_manager") ? (
         <Suspense fallback={null}>
@@ -125,4 +131,8 @@ async function ProjectHealth({ projectId }: { projectId: string }) {
       {result.state === "ok" ? <BriefingPanel projectId={projectId} briefingAction={projectBriefingAction} /> : null}
     </HealthCard>
   );
+}
+
+async function Pending({ projectId }: { projectId: string }) {
+  return <PendingChanges projectId={projectId} initial={await listPendingActions(projectId)} decideAction={assistantDecisionAction} listAction={listPendingActionsAction} />;
 }

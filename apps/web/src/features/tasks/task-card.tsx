@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge } from "@/components/ui/feedback";
 import type { TaskView } from "@/server/api/types";
 
@@ -26,7 +27,11 @@ export function TaskCard({ task, showProject = false }: { task: TaskView; showPr
         {task.key}
         {showProject ? ` · ${task.projectName}` : ""}
       </p>
-      <p className="mt-1 mb-3 font-semibold text-strong">{task.title}</p>
+      <p className="mt-1 mb-3 font-semibold text-strong">
+        <Link href={`/projects/${task.projectId}/tasks/${task.id}`} className="hover:text-accent hover:underline">
+          {task.title}
+        </Link>
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <Badge tone={PRIORITY_TONE[task.priority]}>{task.priority}</Badge>
         {task.dueDate ? (

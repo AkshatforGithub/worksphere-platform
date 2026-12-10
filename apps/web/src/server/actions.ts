@@ -15,6 +15,8 @@ import type { TokenPair } from "@/server/auth/tokens";
 import type { Briefing } from "@/features/analytics/types";
 import type { AgentRun } from "@/features/agents/types";
 import type { NotificationItem } from "@/features/notifications/types";
+import type { Attachment, SignedUpload } from "@/features/attachments/types";
+import type { NewApiToken, PendingAction } from "@/features/integrations/types";
 
 const CODES: readonly ActionErrorCode[] = ["VALIDATION", "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "CONFLICT"];
 
@@ -23,6 +25,8 @@ function fromApiError(err: unknown): ActionResult<never> {
   if (!(err instanceof ApiError)) throw err;
   // Temporary conditions keep the API's own wording ("try again in a moment").
   if (err.code === "UNAVAILABLE" || err.code === "RATE_LIMITED") return fail("INTERNAL", err.message);
+  // "Not yet" answers (e.g. the file hasn't finished uploading) are worth showing as they are.
+  if (err.code === "PRECONDITION_FAILED") return fail("CONFLICT", err.message);
   const code = CODES.includes(err.code as ActionErrorCode) ? (err.code as ActionErrorCode) : "INTERNAL";
   const message = code === "INTERNAL" ? "Something went wrong. Try again." : err.message;
   return fail(code, message, err.details);
@@ -77,7 +81,7 @@ export async function inviteMemberAction(input: unknown): Promise<ActionResult<{
   const denied = await signedIn();
   if (denied) return denied;
   try {
-    // The invitation is recorded; Assessment 08 sends the email.
+    // The invitation is recorded; the worker emails it (Assessment 08).
     await apiAsUser("/invitations", { method: "POST", body: parsed.data });
     return ok({ email: parsed.data.email });
   } catch (err) {
@@ -111,13 +115,13 @@ export async function assistantFeedbackAction(
   }
 }
 
-const decisionSchema = z.object({ actionId: z.string().min(1).max(64), decision: z.enum(["confirm", "reject"]) });
+const decisionSchema = z.object({ actionId: z.string().min(1).max(64), decision: z.enum(["confirm", "reject", "undo"]) });
 export type DecisionResult = { status: string; summary: string; result: { taskId?: string; key?: string } | null };
 
 /**
- * The person who asked confirms or dismisses a change the assistant proposed.
- * The API re-checks who may decide, the allowlist and the permissions, and runs
- * the change as this user.
+ * The person who asked confirms or dismisses a change the assistant proposed,
+ * or undoes one they confirmed. The API re-checks who may decide, the allowlist
+ * and the permissions, and runs the change as this user.
  */
 export async function assistantDecisionAction(input: unknown): Promise<ActionResult<DecisionResult>> {
   const parsed = decisionSchema.safeParse(input);
@@ -251,6 +255,143 @@ export async function cancelTriageAction(input: unknown): Promise<ActionResult<A
   try {
     const { data } = await apiAsUser<{ data: AgentRun }>(`/agent-runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: { version } });
     return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+// ---------------------------------------------------------------- integrations (A08)
+
+const id = z.string().min(1).max(64);
+
+/** The caller's assistant proposals (in-app or from an MCP client) that are waiting, or still undoable. */
+export async function listPendingActionsAction(input: unknown): Promise<ActionResult<PendingAction[]>> {
+  const parsed = z.object({ projectId: id }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: PendingAction[] }>(`/assistant/actions?projectId=${encodeURIComponent(parsed.data.projectId)}`);
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const uploadSchema = z.object({
+  taskId: id,
+  fileName: z.string().min(1, "Choose a file").max(255, "The file name is too long"),
+  contentType: z.string().min(1).max(200),
+  sizeBytes: z.number().int().positive("The file is empty"),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+/** Step 1 of an upload: the API records the file and returns a short-lived signed URL for the bytes. */
+export async function startUploadAction(input: unknown): Promise<ActionResult<{ attachment: Attachment; upload: SignedUpload }>> {
+  const parsed = uploadSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  const { taskId, ...file } = parsed.data;
+  try {
+    const { data } = await apiAsUser<{ data: { attachment: Attachment; upload: SignedUpload } }>(`/tasks/${encodeURIComponent(taskId)}/attachments`, { method: "POST", body: file });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+/** Step 3: the API reads the uploaded bytes back and checks size and checksum before showing the file. */
+export async function completeUploadAction(input: unknown): Promise<ActionResult<Attachment>> {
+  const parsed = z.object({ attachmentId: id }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: Attachment }>(`/attachments/${encodeURIComponent(parsed.data.attachmentId)}/complete`, { method: "POST" });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function deleteAttachmentAction(input: unknown): Promise<ActionResult<{ attachmentId: string }>> {
+  const parsed = z.object({ attachmentId: id }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    await apiAsUser(`/attachments/${encodeURIComponent(parsed.data.attachmentId)}`, { method: "DELETE" });
+    return ok(parsed.data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function setEmailPreferenceAction(input: unknown): Promise<ActionResult<{ emailNotifications: boolean }>> {
+  const parsed = z.object({ emailNotifications: z.boolean() }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: { emailNotifications: boolean } }>("/me/preferences", { method: "PATCH", body: parsed.data });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+/** Creates or replaces the calendar link. The URL is shown once; the old one stops working. */
+export async function rotateCalendarFeedAction(): Promise<ActionResult<{ url: string }>> {
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: { url: string } }>("/me/calendar-feed", { method: "POST" });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function revokeCalendarFeedAction(): Promise<ActionResult<{ revoked: true }>> {
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    await apiAsUser("/me/calendar-feed", { method: "DELETE" });
+    return ok({ revoked: true });
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const tokenSchema = z.object({
+  name: z.string().trim().min(1, "Name the token, e.g. the app that will use it").max(60, "Keep the name under 60 characters"),
+  scopes: z.array(z.enum(["tasks:read", "knowledge:read", "calendar:read", "tasks:propose", "comments:propose"])).min(1, "Pick at least one scope"),
+  expiresInDays: z.number().int().min(1).max(90),
+});
+
+/** A personal access token for an MCP client. The secret is returned once and never stored in the browser. */
+export async function createApiTokenAction(input: unknown): Promise<ActionResult<NewApiToken>> {
+  const parsed = tokenSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: NewApiToken }>("/me/api-tokens", { method: "POST", body: parsed.data });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function revokeApiTokenAction(input: unknown): Promise<ActionResult<{ id: string }>> {
+  const parsed = z.object({ id }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    await apiAsUser(`/me/api-tokens/${encodeURIComponent(parsed.data.id)}`, { method: "DELETE" });
+    return ok(parsed.data);
   } catch (err) {
     return fromApiError(err);
   }

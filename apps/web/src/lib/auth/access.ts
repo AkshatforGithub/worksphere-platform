@@ -20,6 +20,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { prefix: "/dashboard", roles: WORKSPACE_ROLES },
   { prefix: "/projects", roles: WORKSPACE_ROLES },
   { prefix: "/my-tasks", roles: WORKSPACE_ROLES },
+  { prefix: "/integrations", roles: WORKSPACE_ROLES },
+  { prefix: "/api/attachments", roles: WORKSPACE_ROLES },
   { prefix: "/api/assistant", roles: WORKSPACE_ROLES },
   { prefix: "/api/events", roles: WORKSPACE_ROLES },
 ];
@@ -61,16 +63,19 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/projects", label: "Projects", icon: "▤" },
     { href: "/my-tasks", label: "My tasks", icon: "✓" },
     { href: "/members", label: "Members", icon: "☺" },
+    { href: "/integrations", label: "Integrations", icon: "⇄" },
   ],
   project_manager: [
     { href: "/dashboard", label: "Overview", icon: "⌂" },
     { href: "/projects", label: "Projects", icon: "▤" },
     { href: "/my-tasks", label: "My tasks", icon: "✓" },
+    { href: "/integrations", label: "Integrations", icon: "⇄" },
   ],
   member: [
     { href: "/dashboard", label: "Overview", icon: "⌂" },
     { href: "/my-tasks", label: "My tasks", icon: "✓" },
     { href: "/projects", label: "Projects", icon: "▤" },
+    { href: "/integrations", label: "Integrations", icon: "⇄" },
   ],
 };
 

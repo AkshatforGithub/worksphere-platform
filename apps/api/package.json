@@ -14,6 +14,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
     "ai:reindex": "tsx --env-file-if-exists=.env src/ai/reindex.ts",
+    "bench:integrations": "tsx --env-file-if-exists=.env scripts/bench-integrations.ts",
     "worker": "tsx watch --env-file-if-exists=.env src/worker.ts",
     "start:worker": "node dist/worker.js"
   },
