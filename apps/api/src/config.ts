@@ -37,6 +37,16 @@ const schema = z.object({
   EMBEDDING_API_KEY: z.string().default(""),
   // Bump to re-index everything, e.g. after changing the model or the chunking.
   EMBEDDING_VERSION: z.coerce.number().int().positive().default(1),
+  // Analytics service (Assessment 06). Empty URL: analytics is switched off and the rest works as before.
+  ANALYTICS_URL: z.union([z.literal(""), z.string().url()]).default(""),
+  // Signs the short-lived tokens this API sends to the analytics service. Must differ from JWT_SECRET.
+  ANALYTICS_SERVICE_SECRET: z.string().default(""),
+  ANALYTICS_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).default(5_000),
+  ANALYTICS_BRIEFING_TIMEOUT_MS: z.coerce.number().int().positive().max(120_000).default(45_000),
+}).superRefine((c, ctx) => {
+  if (!c.ANALYTICS_URL) return;
+  if (c.ANALYTICS_SERVICE_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must be at least 32 characters when ANALYTICS_URL is set" });
+  else if (c.ANALYTICS_SERVICE_SECRET === c.JWT_SECRET) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must not be the same as JWT_SECRET" });
 });
 
 export type Config = z.infer<typeof schema>;

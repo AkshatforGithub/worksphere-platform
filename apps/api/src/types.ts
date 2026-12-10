@@ -5,6 +5,7 @@ import type { Role } from "./lib/permissions.js";
 import type { Embedder } from "./ai/embeddings.js";
 import type { RateLimiter } from "./lib/rate-limit.js";
 import type { ChatProvider } from "./ai/providers.js";
+import type { AnalyticsClient } from "./lib/analytics-client.js";
 
 /** The signed-in caller, re-loaded from the database on every request. */
 export type AuthUser = {
@@ -27,6 +28,8 @@ export type Deps = {
   createEmbedder?: () => Embedder;
   /** Shared by the login and assistant limits; one per app instance. */
   rateLimiter?: RateLimiter;
+  /** Overridable in tests; by default built from config (ANALYTICS_URL). */
+  analytics?: AnalyticsClient;
 };
 
 /** What every service function receives. */

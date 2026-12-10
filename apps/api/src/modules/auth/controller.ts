@@ -59,7 +59,11 @@ export const authController = ({ db, config, rateLimiter }: Deps) => {
         data: {
           ...req.auth,
           sessionId: req.sessionId,
-          features: { assistant, assistantModel: !assistant ? null : config.AI_PROVIDER === "fake" ? "demo model with fixed answers" : `model ${config.AI_MODEL}` },
+          features: {
+            assistant,
+            assistantModel: !assistant ? null : config.AI_PROVIDER === "fake" ? "demo model with fixed answers" : `model ${config.AI_MODEL}`,
+            analytics: config.ANALYTICS_URL !== "",
+          },
         },
       });
     },

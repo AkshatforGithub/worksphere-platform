@@ -10,6 +10,7 @@ import { activityRoutes } from "./modules/activity/routes.js";
 import { assistantRoutes } from "./modules/assistant/routes.js";
 import { meRoutes, publicAuthRoutes } from "./modules/auth/routes.js";
 import { exportRoutes } from "./modules/exports/routes.js";
+import { analyticsRoutes } from "./modules/analytics/routes.js";
 import { commentRoutes } from "./modules/comments/routes.js";
 import { invitationRoutes } from "./modules/invitations/routes.js";
 import { milestoneRoutes } from "./modules/milestones/routes.js";
@@ -46,7 +47,7 @@ export function createApp(deps: Deps): Express {
   const v1 = Router();
   v1.use(publicAuthRoutes(deps));
   v1.use(authenticate(deps));
-  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes]) {
+  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes]) {
     v1.use(routes(deps));
   }
   app.use("/api/v1", v1);
