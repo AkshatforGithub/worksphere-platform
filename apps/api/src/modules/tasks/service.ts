@@ -66,7 +66,13 @@ export async function createTask(ctx: Ctx, projectId: string, input: z.infer<typ
     const number = await takeTaskNumber(tx, ctx.user.orgId, projectId);
     if (number === null) throw notFound("Project");
     await repo.insertTask(tx, { id, orgId: ctx.user.orgId, projectId, number, createdBy: ctx.user.id, ...input });
-    await recordActivity(tx, ctx, { projectId, taskId: id, type: "task.created", data: { title: input.title, number } });
+    await recordActivity(tx, ctx, {
+      projectId,
+      taskId: id,
+      type: "task.created",
+      // The starting state, so exports can rebuild each task's history from events alone.
+      data: { title: input.title, number, status: input.status, priority: input.priority, assigneeId: input.assigneeId, dueDate: input.dueDate },
+    });
   });
   return getTask(ctx, id);
 }

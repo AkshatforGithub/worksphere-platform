@@ -14,6 +14,7 @@ const PERMISSIONS = {
   "task:update_any": ["org_owner", "project_manager"],
   "task:delete": ["org_owner", "project_manager"],
   "comment:moderate": ["org_owner", "project_manager"],
+  "activity:export": ["org_owner", "project_manager"],
 } as const satisfies Record<string, readonly WorkspaceRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
