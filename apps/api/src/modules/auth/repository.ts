@@ -21,3 +21,12 @@ export async function findUserWithMembership(db: Tx, email: string) {
     .limit(1);
   return row ?? null;
 }
+
+/** Demo accounts for the sign-in page (synthetic users only; demo mode only). */
+export const listDemoAccounts = (db: Tx) =>
+  db
+    .select({ email: users.email, name: users.name, isPlatformAdmin: users.isPlatformAdmin, role: memberships.role })
+    .from(users)
+    .leftJoin(memberships, eq(memberships.userId, users.id))
+    .orderBy(sql`${users.isPlatformAdmin} desc`, organizations.createdAt, sql`case ${memberships.role} when 'org_owner' then 0 when 'project_manager' then 1 else 2 end`, users.name)
+    .leftJoin(organizations, eq(organizations.id, memberships.orgId));

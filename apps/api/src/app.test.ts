@@ -50,6 +50,14 @@ describe("authentication", () => {
     expect(me.body.data).toMatchObject({ id: "u_pm", role: "project_manager" });
   });
 
+  it("lists demo accounts and reports enabled features", async () => {
+    const accounts = await request(app).get("/api/v1/auth/demo-accounts");
+    expect(accounts.body.data[0]).toEqual({ email: "admin@worksphere.test", name: "Priya Admin", role: "platform_admin" });
+    expect(accounts.body.data).toHaveLength(7);
+    const me = await request(app).get("/api/v1/me").set("authorization", `Bearer ${tokenFor("u_member")}`);
+    expect(me.body.data.features).toEqual({ assistant: true, assistantModel: "demo model with fixed answers" });
+  });
+
   it("gives the same answer for unknown emails and refuses invalid ones", async () => {
     const unknown = await request(app).post("/api/v1/auth/demo-session").send({ email: "ghost@acme.test" });
     expect(unknown.status).toBe(401);
