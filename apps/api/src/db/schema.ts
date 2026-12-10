@@ -1,0 +1,243 @@
+/**
+ * Database schema. Every tenant-owned table carries `org_id`, and every query in
+ * the repositories filters on it, so one organization can never read another's
+ * rows. Ids are prefixed text (e.g. `prj_...`) so they are readable in logs.
+ */
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    plan: text("plan").notNull().default("free"),
+    createdAt: createdAt(),
+  },
+  (t) => [check("organizations_plan_check", sql`${t.plan} in ('free', 'team', 'business')`)],
+);
+
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("users_email_unique").on(sql`lower(${t.email})`)],
+);
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.userId] }),
+    index("memberships_user_idx").on(t.userId),
+    check("memberships_role_check", sql`${t.role} in ('org_owner', 'project_manager', 'member')`),
+  ],
+);
+
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    status: text("status").notNull().default("pending"),
+    invitedBy: text("invited_by").notNull().references(() => users.id),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    // One pending invitation per email per organization.
+    uniqueIndex("invitations_pending_email_unique").on(t.orgId, sql`lower(${t.email})`).where(sql`${t.status} = 'pending'`),
+    check("invitations_role_check", sql`${t.role} in ('project_manager', 'member')`),
+    check("invitations_status_check", sql`${t.status} in ('pending', 'revoked', 'accepted')`),
+  ],
+);
+
+export const teams = pgTable(
+  "teams",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("teams_org_name_unique").on(t.orgId, sql`lower(${t.name})`)],
+);
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: text("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.userId] })],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status").notNull().default("active"),
+    dueDate: date("due_date"),
+    nextTaskNumber: integer("next_task_number").notNull().default(1),
+    createdBy: text("created_by").notNull().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("projects_org_key_unique").on(t.orgId, t.key),
+    index("projects_org_created_idx").on(t.orgId, t.createdAt),
+    check("projects_status_check", sql`${t.status} in ('active', 'on_hold', 'completed')`),
+    check("projects_key_check", sql`${t.key} ~ '^[A-Z]{2,6}$'`),
+  ],
+);
+
+export const milestones = pgTable(
+  "milestones",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    dueDate: date("due_date"),
+    status: text("status").notNull().default("open"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("milestones_project_idx").on(t.projectId),
+    check("milestones_status_check", sql`${t.status} in ('open', 'done')`),
+  ],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    parentId: text("parent_id"),
+    milestoneId: text("milestone_id").references(() => milestones.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status").notNull().default("todo"),
+    priority: text("priority").notNull().default("medium"),
+    assigneeId: text("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    dueDate: date("due_date"),
+    // Bumped on every update; clients send it back to detect concurrent edits.
+    version: integer("version").notNull().default(1),
+    createdBy: text("created_by").notNull().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("tasks_project_number_unique").on(t.projectId, t.number),
+    index("tasks_org_project_status_idx").on(t.orgId, t.projectId, t.status),
+    index("tasks_org_assignee_idx").on(t.orgId, t.assigneeId),
+    index("tasks_parent_idx").on(t.parentId),
+    check("tasks_status_check", sql`${t.status} in ('todo', 'in_progress', 'review', 'done')`),
+    check("tasks_priority_check", sql`${t.priority} in ('low', 'medium', 'high')`),
+  ],
+);
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    authorId: text("author_id").notNull().references(() => users.id),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("comments_task_created_idx").on(t.taskId, t.createdAt)],
+);
+
+export const activityEvents = pgTable(
+  "activity_events",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull().references(() => users.id),
+    type: text("type").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    requestId: text("request_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("activity_org_project_created_idx").on(t.orgId, t.projectId, t.createdAt),
+    index("activity_task_created_idx").on(t.taskId, t.createdAt),
+  ],
+);
+
+/**
+ * One row per assistant answer: who asked, which prompt and model, how it went.
+ * The question and answer text are not stored; a user's correction is.
+ */
+export const assistantAnswers = pgTable(
+  "assistant_answers",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    requestId: text("request_id").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    status: text("status").notNull(),
+    attempts: integer("attempts").notNull().default(1),
+    latencyMs: integer("latency_ms").notNull().default(0),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    citedKeys: jsonb("cited_keys").$type<string[]>().notNull().default([]),
+    errorKind: text("error_kind"),
+    rating: text("rating"),
+    correction: text("correction"),
+    feedbackAt: timestamp("feedback_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("assistant_answers_org_created_idx").on(t.orgId, t.createdAt),
+    check("assistant_answers_status_check", sql`${t.status} in ('completed', 'failed', 'cancelled')`),
+    check("assistant_answers_rating_check", sql`${t.rating} is null or ${t.rating} in ('up', 'down')`),
+  ],
+);

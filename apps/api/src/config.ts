@@ -1,0 +1,30 @@
+import { z } from "zod";
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().url(),
+  SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
+  CORS_ORIGINS: z.string().default("http://localhost:3000"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  DEMO_LOGIN: z.enum(["true", "false"]).default("false"),
+  AI_PROVIDER: z.enum(["off", "fake", "openai-compatible"]).catch("off").default("off"),
+  AI_BASE_URL: z.string().url().default("https://api.x.ai/v1"),
+  AI_MODEL: z.string().default(""),
+  AI_API_KEY: z.string().default(""),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(4000).default(700),
+  AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+});
+
+export type Config = z.infer<typeof schema>;
+
+/** Reads and validates the environment once; fails fast with a readable message. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid configuration: ${problems}`);
+  }
+  return parsed.data;
+}
