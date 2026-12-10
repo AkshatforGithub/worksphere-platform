@@ -4,7 +4,10 @@ import { ROLE_LABELS } from "@/lib/auth/roles";
 import { Logo } from "@/components/brand/logo";
 import { Badge, Skeleton } from "@/components/ui/feedback";
 import { requireUser } from "@/server/auth/session";
-import { signOutAction } from "@/server/actions";
+import { listNotificationsAction, markNotificationsReadAction, signOutAction } from "@/server/actions";
+import { getUnreadCount } from "@/server/data/notifications";
+import { LiveConnection } from "@/features/live/live-connection";
+import { NotificationBell } from "@/features/notifications/notification-bell";
 import { SidebarNav } from "./sidebar-nav";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -33,6 +36,11 @@ export function AppShell({ area, children }: { area: "platform" | "workspace"; c
       </aside>
       <div className="flex min-w-0 flex-col">
         <header className="flex items-center justify-end gap-3 border-b border-line bg-surface px-4 py-2.5 md:px-6">
+          {area === "workspace" ? (
+            <Suspense fallback={null}>
+              <WorkspaceHeader />
+            </Suspense>
+          ) : null}
           <ThemeToggle />
         </header>
         <main id="main" tabIndex={-1} className="flex-1 p-4 outline-none md:p-6">
@@ -71,6 +79,18 @@ async function SessionNav({ area }: { area: "platform" | "workspace" }) {
           </button>
         </form>
       </div>
+    </>
+  );
+}
+
+/** Live updates and the notification bell: workspace only, each switched on by the API's feature flags. */
+async function WorkspaceHeader() {
+  const user = await requireUser();
+  if (!user.orgId) return null;
+  return (
+    <>
+      {user.features.realtime ? <LiveConnection /> : null}
+      <NotificationBell initialUnread={await getUnreadCount()} listAction={listNotificationsAction} markReadAction={markNotificationsReadAction} />
     </>
   );
 }

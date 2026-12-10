@@ -13,6 +13,8 @@ import { api, apiAsUser, ApiError, clientInfo } from "@/server/api/client";
 import { endSession, getSessionUser, startSession } from "@/server/auth/session";
 import type { TokenPair } from "@/server/auth/tokens";
 import type { Briefing } from "@/features/analytics/types";
+import type { AgentRun } from "@/features/agents/types";
+import type { NotificationItem } from "@/features/notifications/types";
 
 const CODES: readonly ActionErrorCode[] = ["VALIDATION", "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "CONFLICT"];
 
@@ -149,6 +151,106 @@ export async function projectBriefingAction(input: unknown): Promise<ActionResul
       body: focus ? { focus } : {},
     });
     return ok(data.briefing);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+/** The caller's latest notifications. The API only ever returns the caller's own. */
+export async function listNotificationsAction(): Promise<ActionResult<{ items: NotificationItem[]; unread: number }>> {
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const res = await apiAsUser<{ data: NotificationItem[]; unread: number }>("/notifications?limit=20");
+    return ok({ items: res.data, unread: res.unread });
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const markReadSchema = z.union([
+  z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(100) }).strict(),
+  z.object({ all: z.literal(true) }).strict(),
+]);
+
+export async function markNotificationsReadAction(input: unknown): Promise<ActionResult<{ marked: number; unread: number }>> {
+  const parsed = markReadSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: { marked: number; unread: number } }>("/notifications/read", { method: "POST", body: parsed.data });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const startTriageSchema = z.object({
+  projectId: z.string().min(1).max(64),
+  goal: z.string().trim().max(300, "Keep the goal under 300 characters").optional(),
+});
+const runIdSchema = z.object({ runId: z.string().min(1).max(64) });
+const approveTriageSchema = runIdSchema.extend({
+  version: z.number().int().positive(),
+  actionIds: z.array(z.string().regex(/^a\d{1,2}$/)).min(1, "Choose at least one change to apply").max(20),
+});
+const cancelTriageSchema = runIdSchema.extend({ version: z.number().int().positive() });
+
+/** Starts the triage agent for a project. It only plans; nothing changes until someone approves. */
+export async function startTriageAction(input: unknown): Promise<ActionResult<AgentRun>> {
+  const parsed = startTriageSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: AgentRun }>(`/projects/${encodeURIComponent(parsed.data.projectId)}/agent-runs`, {
+      method: "POST",
+      body: { goal: parsed.data.goal ?? "" },
+    });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function getAgentRunAction(input: unknown): Promise<ActionResult<AgentRun>> {
+  const parsed = runIdSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: AgentRun }>(`/agent-runs/${encodeURIComponent(parsed.data.runId)}`);
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+/** The approval gate: only the ticked actions are applied, as this user. */
+export async function approveTriageAction(input: unknown): Promise<ActionResult<AgentRun>> {
+  const parsed = approveTriageSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  const { runId, version, actionIds } = parsed.data;
+  try {
+    const { data } = await apiAsUser<{ data: AgentRun }>(`/agent-runs/${encodeURIComponent(runId)}/approve`, { method: "POST", body: { version, actionIds } });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function cancelTriageAction(input: unknown): Promise<ActionResult<AgentRun>> {
+  const parsed = cancelTriageSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  const { runId, version } = parsed.data;
+  try {
+    const { data } = await apiAsUser<{ data: AgentRun }>(`/agent-runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: { version } });
+    return ok(data);
   } catch (err) {
     return fromApiError(err);
   }

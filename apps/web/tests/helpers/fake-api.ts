@@ -27,7 +27,7 @@ const me: Handler = ({ token }) => {
   const known = NAMES[payload.sub] ?? { name: payload.sub, email: `${payload.sub}@test`, orgName: null };
   return {
     body: {
-      data: { id: payload.sub, role: payload.role, orgId: payload.orgId, sessionId: payload.sid, ...known, features: { assistant: true, assistantModel: "demo model with fixed answers" } },
+      data: { id: payload.sub, role: payload.role, orgId: payload.orgId, sessionId: payload.sid, ...known, features: { assistant: true, assistantModel: "demo model with fixed answers", realtime: true, agents: ["triage"] } },
     },
   };
 };

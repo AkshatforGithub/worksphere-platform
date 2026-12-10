@@ -9,7 +9,9 @@ import { getProjectWithTasks } from "@/server/data/workspace";
 import { getProjectHealth } from "@/server/data/analytics";
 import { HealthCard } from "@/features/analytics/health-card";
 import { BriefingPanel } from "@/features/analytics/briefing-panel";
-import { projectBriefingAction } from "@/server/actions";
+import { approveTriageAction, cancelTriageAction, getAgentRunAction, projectBriefingAction, startTriageAction } from "@/server/actions";
+import { getLatestRun } from "@/server/data/agents";
+import { TriagePanel } from "@/features/agents/triage-panel";
 
 export const metadata: Metadata = { title: "Project board" };
 
@@ -56,6 +58,12 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
           <ProjectHealth projectId={project.id} />
         </Suspense>
       ) : null}
+      {/* The triage agent needs background jobs; owners and project managers only (the API enforces both). */}
+      {user.features.agents?.includes("triage") && (user.role === "org_owner" || user.role === "project_manager") ? (
+        <Suspense fallback={null}>
+          <Triage projectId={project.id} />
+        </Suspense>
+      ) : null}
       {project.milestone ? (
         <Card className="mb-5 flex flex-wrap items-center gap-4 py-3">
           <p className="font-semibold text-strong">milestone · {project.milestone.name}</p>
@@ -94,6 +102,19 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
         })}
       </div>
     </>
+  );
+}
+
+async function Triage({ projectId }: { projectId: string }) {
+  return (
+    <TriagePanel
+      projectId={projectId}
+      initialRun={await getLatestRun(projectId)}
+      startAction={startTriageAction}
+      getAction={getAgentRunAction}
+      approveAction={approveTriageAction}
+      cancelAction={cancelTriageAction}
+    />
   );
 }
 
