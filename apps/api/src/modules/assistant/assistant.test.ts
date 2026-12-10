@@ -1,7 +1,7 @@
 import request from "supertest";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeProvider, OpenAICompatibleProvider, ProviderError, type ChatProvider } from "../../ai/providers.js";
-import { as, db, makeApp, pool, resetDb, tokenFor } from "../../test/helpers.js";
+import { as, db, makeApp, pool, resetDb } from "../../test/helpers.js";
 import { streamEvent } from "./schemas.js";
 import { SAFE_MESSAGES } from "./service.js";
 
@@ -161,9 +161,6 @@ describe("OpenAI-compatible provider", () => {
     await expect(first(401)).rejects.toMatchObject({ kind: "rejected", retryable: false });
   });
 
-  it("uses the token in the header only", () => {
-    expect(tokenFor("u_member")).toMatch(/^[\w-]+\.[\w-]+$/);
-  });
 });
 
 describe("assistant search notes", () => {

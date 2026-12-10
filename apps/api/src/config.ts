@@ -4,7 +4,14 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().url(),
-  SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
+  // Signs access tokens (HS256). The web app holds the same value to check them.
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().max(90).default(14),
+  SESSION_MAX_DAYS: z.coerce.number().int().positive().max(365).default(30),
+  // A used refresh token presented again within this window is treated as a parallel request, not theft.
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().min(0).max(120).default(20),
+  // Express "trust proxy": which hops may set X-Forwarded-For (for rate limits and session IPs).
+  TRUST_PROXY: z.string().default("loopback"),
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   DEMO_LOGIN: z.enum(["true", "false"]).default("false"),

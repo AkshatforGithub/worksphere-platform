@@ -3,6 +3,7 @@ import type { Db } from "./db/client.js";
 import type { Logger } from "./lib/logger.js";
 import type { Role } from "./lib/permissions.js";
 import type { Embedder } from "./ai/embeddings.js";
+import type { RateLimiter } from "./lib/rate-limit.js";
 import type { ChatProvider } from "./ai/providers.js";
 
 /** The signed-in caller, re-loaded from the database on every request. */
@@ -24,6 +25,8 @@ export type Deps = {
   createChatProvider?: () => ChatProvider;
   /** Overridable in tests; by default built from config. */
   createEmbedder?: () => Embedder;
+  /** Shared by the login and assistant limits; one per app instance. */
+  rateLimiter?: RateLimiter;
 };
 
 /** What every service function receives. */
@@ -35,6 +38,8 @@ declare global {
     interface Request {
       id: string;
       auth?: AuthUser;
+      /** The sign-in session the access token belongs to. */
+      sessionId?: string;
     }
   }
 }

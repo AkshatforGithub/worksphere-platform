@@ -9,7 +9,7 @@ export default defineConfig({
     env: {
       NODE_ENV: "test",
       DATABASE_URL: process.env.DATABASE_URL_TEST ?? "postgres://worksphere:worksphere@127.0.0.1:5433/worksphere_test",
-      SESSION_SECRET: "test-secret-0123456789-abcdefghijklmnop",
+      JWT_SECRET: "test-secret-0123456789-abcdefghijklmnop",
       AI_PROVIDER: "fake",
       LOG_LEVEL: "silent",
       DEMO_LOGIN: "true",

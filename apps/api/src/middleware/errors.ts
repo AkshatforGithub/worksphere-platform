@@ -24,6 +24,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       error = new AppError("INTERNAL", "Something went wrong on our side. Try again in a moment.");
     }
     if (res.headersSent) return res.end();
+    if (error.hints?.retryAfterSeconds) res.set("retry-after", String(error.hints.retryAfterSeconds));
     res.status(error.status).json({
       error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}), requestId: req.id },
     });

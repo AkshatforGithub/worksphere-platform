@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import express, { Router, type Express } from "express";
 import helmet from "helmet";
+import { MemoryRateLimiter } from "./lib/rate-limit.js";
 import { authenticate } from "./middleware/auth.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestId } from "./middleware/request-id.js";
@@ -21,7 +22,9 @@ import type { Deps } from "./types.js";
 export function createApp(deps: Deps): Express {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  // Which proxies may set X-Forwarded-For; by default only local ones (the web server).
+  app.set("trust proxy", /^\d+$/.test(deps.config.TRUST_PROXY) ? Number(deps.config.TRUST_PROXY) : deps.config.TRUST_PROXY.split(",").map((s) => s.trim()));
+  deps = { ...deps, rateLimiter: deps.rateLimiter ?? new MemoryRateLimiter() };
   app.use(helmet());
   app.use(requestId);
   app.use(requestLog(deps.logger));

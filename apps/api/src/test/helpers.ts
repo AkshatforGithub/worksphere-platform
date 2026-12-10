@@ -4,7 +4,9 @@ import { loadConfig } from "../config.js";
 import { createDb } from "../db/client.js";
 import { seed } from "../db/seed.js";
 import { createLogger } from "../lib/logger.js";
-import { signSession } from "../lib/session-token.js";
+import { createHmac } from "node:crypto";
+import { authSessions } from "../db/schema.js";
+import { AUDIENCE, ISSUER } from "../lib/tokens.js";
 import type { Embedder } from "../ai/embeddings.js";
 import type { ChatProvider } from "../ai/providers.js";
 
@@ -16,7 +18,13 @@ export function makeApp(overrides: { createChatProvider?: () => ChatProvider; cr
   return createApp({ db, logger, config: { ...config, ...overrides.config }, createChatProvider: overrides.createChatProvider, createEmbedder: overrides.createEmbedder });
 }
 
-export const resetDb = () => seed(db);
+/** Demo data plus one live sign-in session per seeded user, so tests can make tokens without logging in. */
+export async function resetDb() {
+  await seed(db);
+  await db.insert(authSessions).values(
+    Object.entries(ROLES).map(([user, [, orgId]]) => ({ id: sessionFor(user as SeedUser), userId: user, orgId, expiresAt: new Date(Date.now() + 86_400_000) })),
+  );
+}
 
 const ROLES = {
   u_admin: ["platform_admin", null],
@@ -29,9 +37,19 @@ const ROLES = {
 } as const;
 export type SeedUser = keyof typeof ROLES;
 
-export function tokenFor(user: SeedUser, expiresInSeconds = 3600): string {
+export const sessionFor = (user: SeedUser) => `ses_test_${user}`;
+
+/** Signs an HS256 access token synchronously (tests only), with optional overrides for tampering tests. */
+export function signTestToken(claims: Record<string, unknown>, secret = config.JWT_SECRET, header: Record<string, unknown> = { alg: "HS256", typ: "JWT" }): string {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const data = `${b64(header)}.${b64(claims)}`;
+  return `${data}.${createHmac("sha256", secret).update(data).digest("base64url")}`;
+}
+
+export function tokenFor(user: SeedUser, expiresInSeconds = 900, overrides: Record<string, unknown> = {}): string {
   const [role, orgId] = ROLES[user];
-  return signSession({ sub: user, role, orgId, exp: Math.floor(Date.now() / 1000) + expiresInSeconds }, config.SESSION_SECRET);
+  const now = Math.floor(Date.now() / 1000);
+  return signTestToken({ sub: user, sid: sessionFor(user), role, orgId, iss: ISSUER, aud: AUDIENCE, iat: now, exp: now + expiresInSeconds, ...overrides });
 }
 
 /** Supertest agent that sends the user's bearer token. */

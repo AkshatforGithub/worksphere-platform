@@ -29,6 +29,13 @@
       "when": 1796897177916,
       "tag": "0003_tenant_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796897871963,
+      "tag": "0004_auth_sessions",
+      "breakpoints": true
     }
   ]
 }

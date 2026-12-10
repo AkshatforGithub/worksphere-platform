@@ -41,6 +41,8 @@ export const users = pgTable(
     email: text("email").notNull(),
     name: text("name").notNull(),
     isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+    // Null until the person sets a password; such accounts can't sign in.
+    passwordHash: text("password_hash"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("users_email_unique").on(sql`lower(${t.email})`)],
@@ -332,4 +334,45 @@ export const documentChunks = pgTable(
     check("chunks_source_type_check", sql`${t.sourceType} in ('project', 'task', 'comment', 'attachment')`),
     check("chunks_roles_check", sql`${t.allowedRoles} <@ array['org_owner', 'project_manager', 'member']::text[] and cardinality(${t.allowedRoles}) > 0`),
   ],
+);
+
+/** One sign-in on one device. Revoking it ends every token issued for it. */
+export const authSessions = pgTable(
+  "auth_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    orgId: text("org_id").references(() => organizations.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow(),
+    // Absolute limit: after this the person signs in again, however active.
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason"),
+    userAgent: text("user_agent"),
+    ip: text("ip"),
+  },
+  (t) => [
+    index("auth_sessions_user_idx").on(t.userId).where(sql`${t.revokedAt} is null`),
+    check("auth_sessions_reason_check", sql`${t.revokedReason} is null or ${t.revokedReason} in ('logout', 'logout_all', 'refresh_reuse', 'membership_ended', 'admin')`),
+  ],
+);
+
+/**
+ * Refresh tokens, stored only as hashes. Each use replaces the token with a new
+ * one; presenting a used token again (after a short grace period) means it
+ * leaked, and the whole session is revoked.
+ */
+export const refreshTokens = pgTable(
+  "refresh_tokens",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").notNull().references(() => authSessions.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    replacedBy: text("replaced_by"),
+  },
+  (t) => [index("refresh_tokens_session_idx").on(t.sessionId)],
 );

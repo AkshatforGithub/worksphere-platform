@@ -1,13 +1,20 @@
-import { Router, type RequestHandler } from "express";
+import { Router } from "express";
 import type { Deps } from "../../types.js";
 import { authController } from "./controller.js";
 
-/** `/auth/demo-session` is public; `/me` sits behind `authenticate`. */
+/** Before `authenticate`: sign-in, token refresh and the demo account list. */
 export function publicAuthRoutes(deps: Deps): Router {
   const c = authController(deps);
-  return Router().post("/auth/demo-session", c.demoSession).get("/auth/demo-accounts", c.demoAccounts);
+  return Router().post("/auth/login", c.login).post("/auth/refresh", c.refresh).get("/auth/demo-accounts", c.demoAccounts);
 }
+
+/** After `authenticate`: the caller and their sessions. */
 export function meRoutes(deps: Deps): Router {
-  const me: RequestHandler = authController(deps).me;
-  return Router().get("/me", me);
+  const c = authController(deps);
+  return Router()
+    .get("/me", c.me)
+    .post("/auth/logout", c.logout)
+    .post("/auth/logout-all", c.logoutEverywhere)
+    .get("/auth/sessions", c.sessions)
+    .delete("/auth/sessions/:id", c.endSession);
 }

@@ -6,6 +6,13 @@ import { sql } from "drizzle-orm";
 import { createDb, type Db } from "./client.js";
 import * as s from "./schema.js";
 
+/**
+ * MOCK: every synthetic demo account shares one password, shown on the sign-in
+ * page in demo mode. The hash is precomputed so seeding stays fast.
+ */
+export const DEMO_PASSWORD = "worksphere-demo-2026";
+const DEMO_PASSWORD_HASH = "scrypt$32768$8$1$Rz36TiMRI_uDcmkCSfUhGA$j0qry2pbGKsW5OUGfMrQa_5JTrR7Br9Jrs3m3wu6p-w";
+
 export async function seed(db: Db): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`truncate organizations, users restart identity cascade`);
@@ -15,13 +22,13 @@ export async function seed(db: Db): Promise<void> {
       { id: "org_globex", name: "Globex Logistics", slug: "globex", plan: "business", createdAt: new Date("2026-10-12") },
     ]);
     await tx.insert(s.users).values([
-      { id: "u_admin", name: "Priya Admin", email: "admin@worksphere.test", isPlatformAdmin: true },
-      { id: "u_owner", name: "Omar Owner", email: "owner@acme.test" },
-      { id: "u_pm", name: "Maya Manager", email: "pm@acme.test" },
-      { id: "u_member", name: "Jay Member", email: "member@acme.test" },
-      { id: "u_ravi", name: "Ravi Verma", email: "ravi@acme.test" },
-      { id: "u_gowner", name: "Grace Owner", email: "owner@globex.test" },
-      { id: "u_gmember", name: "Gus Member", email: "member@globex.test" },
+      { id: "u_admin", name: "Priya Admin", email: "admin@worksphere.test", isPlatformAdmin: true, passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_owner", name: "Omar Owner", email: "owner@acme.test", passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_pm", name: "Maya Manager", email: "pm@acme.test", passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_member", name: "Jay Member", email: "member@acme.test", passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_ravi", name: "Ravi Verma", email: "ravi@acme.test", passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_gowner", name: "Grace Owner", email: "owner@globex.test", passwordHash: DEMO_PASSWORD_HASH },
+      { id: "u_gmember", name: "Gus Member", email: "member@globex.test", passwordHash: DEMO_PASSWORD_HASH },
     ]);
     await tx.insert(s.memberships).values([
       { orgId: "org_acme", userId: "u_owner", role: "org_owner" },

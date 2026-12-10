@@ -3,40 +3,50 @@ import type { RequestHandler } from "express";
 import { memberships, organizations, users } from "../db/schema.js";
 import { AppError, forbidden } from "../lib/errors.js";
 import type { Role } from "../lib/permissions.js";
-import { verifySession } from "../lib/session-token.js";
+import { verifyAccessToken } from "../lib/tokens.js";
+import { findLiveSession } from "../modules/auth/repository.js";
 import type { Deps, OrgUser } from "../types.js";
 
 /**
- * Verifies the bearer token, then re-loads the user and membership so a token
- * stops working as soon as the role or organization changes.
+ * Verifies the access token, then re-loads the session, user and membership:
+ * a token stops working as soon as its session is revoked or the person's
+ * role or organization changes, without waiting for it to expire.
  */
 export function authenticate({ db, config }: Deps): RequestHandler {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     const header = req.get("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-    const payload = verifySession(token, config.SESSION_SECRET);
-    if (!payload) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    const verified = await verifyAccessToken(token, config.JWT_SECRET);
+    if (!verified.ok) {
+      // Tells the web app to refresh rather than sign the person out.
+      if (verified.reason === "expired") res.set("www-authenticate", 'Bearer error="invalid_token", error_description="expired"');
+      throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    }
+    const claims = verified.claims;
 
-    const [user] = await db.select().from(users).where(eq(users.id, payload.sub)).limit(1);
-    if (!user) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    const session = await findLiveSession(db, claims.sid, claims.sub);
+    const [user] = session ? await db.select().from(users).where(eq(users.id, claims.sub)).limit(1) : [];
+    if (!session || !user) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    req.sessionId = session.id;
 
-    if (payload.role === "platform_admin") {
-      if (!user.isPlatformAdmin || payload.orgId !== null) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    if (claims.role === "platform_admin") {
+      if (!user.isPlatformAdmin || claims.orgId !== null) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
       req.auth = { id: user.id, name: user.name, email: user.email, role: "platform_admin", orgId: null, orgName: null };
       return next();
     }
 
-    const [membership] = payload.orgId
+    const [membership] = claims.orgId
       ? await db
           .select({ role: memberships.role, orgName: organizations.name })
           .from(memberships)
           .innerJoin(organizations, eq(organizations.id, memberships.orgId))
-          .where(and(eq(memberships.userId, user.id), eq(memberships.orgId, payload.orgId)))
+          .where(and(eq(memberships.userId, user.id), eq(memberships.orgId, claims.orgId)))
           .limit(1)
       : [];
-    if (!membership || membership.role !== payload.role) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
+    // A changed role makes the token stale: the client refreshes and gets the new role.
+    if (!membership || membership.role !== claims.role || session.orgId !== claims.orgId) throw new AppError("UNAUTHENTICATED", "Sign in to continue.");
 
-    req.auth = { id: user.id, name: user.name, email: user.email, role: payload.role, orgId: payload.orgId, orgName: membership.orgName };
+    req.auth = { id: user.id, name: user.name, email: user.email, role: claims.role, orgId: claims.orgId, orgName: membership.orgName };
     next();
   };
 }

@@ -31,6 +31,8 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details?: Record<string, string>,
+    /** Extra response hints, e.g. Retry-After for RATE_LIMITED. Never sent in the body. */
+    readonly hints?: { retryAfterSeconds?: number },
   ) {
     super(message);
     this.status = STATUS[code];
