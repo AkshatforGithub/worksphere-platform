@@ -7,8 +7,8 @@
  *   vi.mock("next/navigation", () => navigationMock);
  *   await signInAs("u_member");
  */
-import { SESSION_COOKIE } from "@/lib/auth/config";
-import { signSession } from "@/lib/auth/session-token";
+import { ACCESS_COOKIE } from "@/lib/auth/config";
+import { signTestAccessToken } from "./tokens";
 
 const jar = new Map<string, string>();
 
@@ -19,6 +19,7 @@ export const headersMock = {
     delete: (name: string) => void jar.delete(name),
     has: (name: string) => jar.has(name),
   }),
+  headers: async () => new Headers({ "user-agent": "vitest", "x-forwarded-for": "203.0.113.7" }),
 };
 
 /** redirect()/notFound() throw in Next; the doubles throw recognisable errors. */
@@ -52,12 +53,7 @@ const USERS: Record<string, { role: string; orgId: string | null }> = {
 
 export async function signInAs(userId: keyof typeof USERS): Promise<void> {
   const u = USERS[userId];
-  const token = await signSession(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    { sub: userId, role: u.role as any, orgId: u.orgId, exp: Math.floor(Date.now() / 1000) + 3600 },
-    process.env.SESSION_SECRET!,
-  );
-  jar.set(SESSION_COOKIE, token);
+  jar.set(ACCESS_COOKIE, await signTestAccessToken({ sub: userId, role: u.role, orgId: u.orgId }));
 }
 
 export function signOut(): void {
@@ -65,9 +61,11 @@ export function signOut(): void {
 }
 
 export function setRawCookie(value: string): void {
-  jar.set(SESSION_COOKIE, value);
+  jar.set(ACCESS_COOKIE, value);
 }
 
-export function getCookie(): string | undefined {
-  return jar.get(SESSION_COOKIE);
+/** Any cookie in the jar (defaults to the access token). */
+export function getCookie(name: string = ACCESS_COOKIE): string | undefined {
+  if (name !== ACCESS_COOKIE) return jar.get(name);
+  return jar.get(ACCESS_COOKIE);
 }

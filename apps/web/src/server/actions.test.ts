@@ -16,35 +16,48 @@ afterEach(() => vi.unstubAllGlobals());
 
 const session = (role: string, orgId: string | null) => ({
   status: 201,
-  body: { data: { token: "tok.sig", expiresAt: "2099-01-01T00:00:00.000Z", user: { id: "u", role, orgId } } },
+  body: {
+    data: {
+      accessToken: "access.jwt.token",
+      accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+      refreshToken: "refresh-token-0123456789",
+      refreshTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+      user: { id: "u", role, orgId },
+    },
+  },
 });
+const pw = "worksphere-demo-2026";
 
 describe("signInAction", () => {
   it("stores the API's token and sends the user to their home page (success path)", async () => {
-    const api = fakeApi({ "POST /auth/demo-session": () => session("project_manager", "org_acme") });
-    expect(await signInAction({ email: " PM@Acme.test " })).toEqual({ ok: true, data: { redirectTo: "/dashboard" } });
-    expect(api.calls[0]).toMatchObject({ method: "POST", path: "/auth/demo-session", body: { email: "pm@acme.test" } });
-    expect(getCookie()).toBe("tok.sig");
+    const api = fakeApi({ "POST /auth/login": () => session("project_manager", "org_acme") });
+    expect(await signInAction({ email: " PM@Acme.test ", password: pw })).toEqual({ ok: true, data: { redirectTo: "/dashboard" } });
+    expect(api.calls[0]).toMatchObject({ method: "POST", path: "/auth/login", body: { email: "pm@acme.test", password: pw } });
+    expect(getCookie()).toBe("access.jwt.token");
+    expect(getCookie("ws_refresh")).toBe("refresh-token-0123456789");
+    // The API sees the browser's address and user agent, for rate limits and the session list.
+    expect(api.fetchMock.mock.calls[0][1]?.headers).toMatchObject({ "x-forwarded-for": "203.0.113.7", "user-agent": "vitest" });
   });
 
   it("honours a safe next path only when the role may open it", async () => {
-    fakeApi({ "POST /auth/demo-session": () => session("member", "org_acme") });
-    expect(await signInAction({ email: "member@acme.test" }, "/projects/p_platform")).toMatchObject({ data: { redirectTo: "/projects/p_platform" } });
-    expect(await signInAction({ email: "member@acme.test" }, "/admin")).toMatchObject({ data: { redirectTo: "/dashboard" } });
-    expect(await signInAction({ email: "member@acme.test" }, "//evil.example")).toMatchObject({ data: { redirectTo: "/dashboard" } });
+    fakeApi({ "POST /auth/login": () => session("member", "org_acme") });
+    expect(await signInAction({ email: "member@acme.test", password: pw }, "/projects/p_platform")).toMatchObject({ data: { redirectTo: "/projects/p_platform" } });
+    expect(await signInAction({ email: "member@acme.test", password: pw }, "/admin")).toMatchObject({ data: { redirectTo: "/dashboard" } });
+    expect(await signInAction({ email: "member@acme.test", password: pw }, "//evil.example")).toMatchObject({ data: { redirectTo: "/dashboard" } });
   });
 
   it("rejects a malformed email without calling the API (invalid input)", async () => {
     const api = fakeApi();
-    expect(await signInAction({ email: "nope" })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { email: expect.any(String) } });
+    expect(await signInAction({ email: "nope", password: pw })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { email: expect.any(String) } });
+    expect(await signInAction({ email: "pm@acme.test", password: "" })).toMatchObject({ ok: false, code: "VALIDATION", fieldErrors: { password: expect.any(String) } });
     expect(api.calls).toEqual([]);
   });
 
   it("passes on the API's refusal and a safe message when the API is down (failure path)", async () => {
-    fakeApi({ "POST /auth/demo-session": () => apiError(401, "UNAUTHENTICATED", "We couldn't sign you in with that email.") });
-    expect(await signInAction({ email: "ghost@acme.test" })).toEqual({ ok: false, code: "UNAUTHENTICATED", message: "We couldn't sign you in with that email." });
+    fakeApi({ "POST /auth/login": () => apiError(401, "UNAUTHENTICATED", "Email or password is incorrect.") });
+    expect(await signInAction({ email: "ghost@acme.test", password: pw })).toEqual({ ok: false, code: "UNAUTHENTICATED", message: "Email or password is incorrect." });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed: ECONNREFUSED 127.0.0.1:4000")));
-    const down = await signInAction({ email: "pm@acme.test" });
+    const down = await signInAction({ email: "pm@acme.test", password: pw });
     expect(down).toMatchObject({ ok: false, code: "INTERNAL" });
     expect(JSON.stringify(down)).not.toContain("ECONNREFUSED");
   });

@@ -7,11 +7,11 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canAccess, homeFor, safeNextPath } from "@/lib/auth/access";
-import type { Role } from "@/lib/auth/roles";
 import { fail, ok, validationFailure, type ActionErrorCode, type ActionResult } from "@/lib/action-result";
 import { createProjectSchema, inviteMemberSchema, loginSchema } from "@/lib/schemas";
-import { api, apiAsUser, ApiError } from "@/server/api/client";
+import { api, apiAsUser, ApiError, clientInfo } from "@/server/api/client";
 import { endSession, getSessionUser, startSession } from "@/server/auth/session";
+import type { TokenPair } from "@/server/auth/tokens";
 
 const CODES: readonly ActionErrorCode[] = ["VALIDATION", "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "CONFLICT"];
 
@@ -24,19 +24,17 @@ function fromApiError(err: unknown): ActionResult<never> {
   return fail(code, message, err.details);
 }
 
-/**
- * MOCK demo sign-in: the API looks the account up by email, no password.
- * Replaced by real authentication in Assessment 04.
- */
+/** Signs in with email and password; the API sets the rules (hashing, rate limits, sessions). */
 export async function signInAction(input: unknown, next?: string | null): Promise<ActionResult<{ redirectTo: string }>> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) return validationFailure(parsed.error);
   try {
-    const { data } = await api<{ data: { token: string; expiresAt: string; user: { role: Role } } }>("/auth/demo-session", {
+    const { data } = await api<{ data: TokenPair }>("/auth/login", {
       method: "POST",
-      body: { email: parsed.data.email.toLowerCase() },
+      body: { email: parsed.data.email.toLowerCase(), password: parsed.data.password },
+      client: await clientInfo(),
     });
-    await startSession(data.token, data.expiresAt);
+    await startSession(data);
     const target = safeNextPath(next);
     // Only honour `next` when this role may actually open it; otherwise go home.
     return ok({ redirectTo: target && canAccess(data.user.role, target) ? target : homeFor(data.user.role) });

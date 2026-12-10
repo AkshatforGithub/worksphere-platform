@@ -1,53 +1,93 @@
 /**
- * Proxy (formerly "middleware"): an optimistic gate that runs before any page renders.
+ * Proxy (formerly "middleware"): runs before any page, server action or route
+ * handler.
  *
- * - no valid session            → /login?next=<path>
- * - signed in, role not allowed → /forbidden
- * - signed in, opens /login or / → the role's home page
+ * 1. Keeps the session alive: when the access token is missing, expired or
+ *    about to expire and a refresh token is present, it gets new tokens from
+ *    the API, hands them to this request and sets them on the browser.
+ * 2. Routes optimistically:
+ *    - no valid session            → /login?next=<path>  (JSON 401 for /api/*)
+ *    - signed in, role not allowed → /forbidden          (JSON 403 for /api/*)
+ *    - signed in, opens /login or / → the role's home page
  *
- * This is a fast first line only. Every page and server action re-verifies the
- * session and role on the server (`src/server/auth/session.ts`), so a bug or a
- * bypass here can't expose data.
+ * This is a fast first line only. The API checks the token, session, role and
+ * organization again on every call, so a bypass here can't expose data.
  */
 import { NextResponse, type NextRequest } from "next/server";
+import { verifyAccessToken, type AccessClaims } from "@/lib/auth/access-token";
 import { canAccess, homeFor, isPublicPath } from "@/lib/auth/access";
-import { getSessionSecret, SESSION_COOKIE } from "@/lib/auth/config";
-import { verifySession } from "@/lib/auth/session-token";
+import { ACCESS_COOKIE, getJwtSecret, REFRESH_COOKIE, REFRESH_EARLY_SECONDS } from "@/lib/auth/config";
+import { ApiError } from "@/server/api/client-core";
+import { refreshTokens, writeTokenCookies, type TokenPair } from "@/server/auth/tokens";
+
+type Session = { claims: AccessClaims | null; renewed: TokenPair | null; ended: boolean };
+
+async function resolveSession(request: NextRequest): Promise<Session> {
+  const secret = getJwtSecret();
+  const now = Date.now();
+  const claims = await verifyAccessToken(request.cookies.get(ACCESS_COOKIE)?.value, secret, now);
+  const fresh = claims && claims.exp * 1000 - now > REFRESH_EARLY_SECONDS * 1000;
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value;
+  if (fresh || !refreshToken) return { claims, renewed: null, ended: !claims && request.cookies.has(ACCESS_COOKIE) };
+
+  try {
+    const renewed = await refreshTokens(refreshToken, { forwardedFor: request.headers.get("x-forwarded-for"), userAgent: request.headers.get("user-agent") });
+    if (!renewed) return { claims: null, renewed: null, ended: true };
+    return { claims: await verifyAccessToken(renewed.accessToken, secret), renewed, ended: false };
+  } catch (err) {
+    // API unreachable: keep a still-valid token; otherwise treat as signed out for now (cookies kept).
+    if (err instanceof ApiError) return { claims, renewed: null, ended: false };
+    throw err;
+  }
+}
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value, getSessionSecret());
+  const { claims, renewed, ended } = await resolveSession(request);
 
-  if (pathname === "/") {
-    return NextResponse.redirect(new URL(session ? homeFor(session.role) : "/login", request.url));
-  }
+  /** Applies the session outcome to whatever response we return. */
+  const finish = (res: NextResponse) => {
+    if (renewed) writeTokenCookies(res.cookies, renewed);
+    if (ended) {
+      res.cookies.delete(ACCESS_COOKIE);
+      res.cookies.delete(REFRESH_COOKIE);
+    }
+    return res;
+  };
+  /** Continues to the page, which reads the renewed token from the request's cookies. */
+  const pass = () => {
+    if (renewed) {
+      request.cookies.set(ACCESS_COOKIE, renewed.accessToken);
+      request.cookies.set(REFRESH_COOKIE, renewed.refreshToken);
+      return finish(NextResponse.next({ request: { headers: request.headers } }));
+    }
+    return finish(NextResponse.next());
+  };
+  const go = (path: string) => finish(NextResponse.redirect(new URL(path, request.url)));
+
+  if (pathname === "/") return go(claims ? homeFor(claims.role) : "/login");
 
   if (isPublicPath(pathname)) {
-    if (session && pathname === "/login") {
-      return NextResponse.redirect(new URL(homeFor(session.role), request.url));
-    }
-    return NextResponse.next();
+    if (claims && pathname === "/login") return go(homeFor(claims.role));
+    return pass();
   }
 
   // API callers get a JSON status, not an HTML redirect.
   const isApi = pathname.startsWith("/api/");
 
-  if (!session) {
-    if (isApi) return NextResponse.json({ error: { code: "UNAUTHENTICATED", message: "Sign in first." } }, { status: 401 });
+  if (!claims) {
+    if (isApi) return finish(NextResponse.json({ error: { code: "UNAUTHENTICATED", message: "Sign in first." } }, { status: 401 }));
     const login = new URL("/login", request.url);
     login.searchParams.set("next", `${pathname}${search}`);
-    const res = NextResponse.redirect(login);
-    // Clear an invalid/expired cookie so the browser stops sending it.
-    if (request.cookies.has(SESSION_COOKIE)) res.cookies.delete(SESSION_COOKIE);
-    return res;
+    return finish(NextResponse.redirect(login));
   }
 
-  if (!canAccess(session.role, pathname)) {
-    if (isApi) return NextResponse.json({ error: { code: "FORBIDDEN", message: "Not allowed." } }, { status: 403 });
-    return NextResponse.redirect(new URL("/forbidden", request.url));
+  if (!canAccess(claims.role, pathname)) {
+    if (isApi) return finish(NextResponse.json({ error: { code: "FORBIDDEN", message: "Not allowed." } }, { status: 403 }));
+    return go("/forbidden");
   }
 
-  return NextResponse.next();
+  return pass();
 }
 
 export const config = {

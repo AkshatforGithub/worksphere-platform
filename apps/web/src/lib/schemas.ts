@@ -9,6 +9,8 @@ const trimmed = (field: string) => z.string({ error: `${field} is required` }).t
 
 export const loginSchema = z.object({
   email: trimmed("Email").min(1, "Email is required").max(254).pipe(z.email("Enter a valid email address")),
+  // Not trimmed: spaces can be part of a password. Length only; the API checks it.
+  password: z.string({ error: "Password is required" }).min(1, "Password is required").max(128, "Passwords are at most 128 characters"),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

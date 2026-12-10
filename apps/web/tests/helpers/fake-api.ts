@@ -23,11 +23,11 @@ const NAMES: Record<string, { name: string; email: string; orgName: string | nul
 /** Default `/me`: trusts the token's payload (the real API re-checks the database). */
 const me: Handler = ({ token }) => {
   if (!token) return { status: 401, body: { error: { code: "UNAUTHENTICATED", message: "Sign in to continue." } } };
-  const payload = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());
+  const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
   const known = NAMES[payload.sub] ?? { name: payload.sub, email: `${payload.sub}@test`, orgName: null };
   return {
     body: {
-      data: { id: payload.sub, role: payload.role, orgId: payload.orgId, ...known, features: { assistant: true, assistantModel: "demo model with fixed answers" } },
+      data: { id: payload.sub, role: payload.role, orgId: payload.orgId, sessionId: payload.sid, ...known, features: { assistant: true, assistantModel: "demo model with fixed answers" } },
     },
   };
 };

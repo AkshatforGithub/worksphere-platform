@@ -8,14 +8,14 @@ Next.js 16 App Router frontend: TypeScript, Tailwind CSS v4 (Terminal theme), Ta
 # from the repo root
 npm install
 cp apps/web/.env.example apps/web/.env.local
-# put a random value in SESSION_SECRET:
+# put a random value in JWT_SECRET (the same one as apps/api/.env):
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 npm run dev        # http://localhost:3000
 ```
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SESSION_SECRET` | yes, ≥ 32 chars | Signs the session cookie. If it is missing or short, every request fails with a clear error instead of running with a guessable default. |
+| `JWT_SECRET` | yes, ≥ 32 chars | Checks the API's access tokens (same value as the API). If it is missing or short, every request fails with a clear error instead of running with a guessable default. |
 | `MOCK_LATENCY_MS` | no (default 150) | Artificial delay in the mock data layer so loading states are visible. `0` disables it. |
 
 ## Scripts

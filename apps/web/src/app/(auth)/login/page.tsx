@@ -16,12 +16,12 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <Logo size={32} />
-          <Badge tone="warn">demo sign-in</Badge>
+          <Badge tone="warn">demo data</Badge>
         </div>
         <Card className="p-6">
           <h1 className="mb-1 text-lg font-semibold">sign in</h1>
           <p className="mb-5 text-muted">
-            Demo mode: pick an account or enter its email. Real password login arrives with Assessment 04.
+            Sign in with your work email and password.
           </p>
           <Suspense fallback={<Skeleton className="h-64" />}>
             <LoginFormWithParams searchParams={searchParams} />
@@ -36,7 +36,7 @@ async function LoginFormWithParams({ searchParams }: Pick<PageProps<"/login">, "
   const { next } = await searchParams;
   // MOCK: listing accounts is only acceptable because these are synthetic demo users.
   // If the API is unreachable the form still renders; sign-in then shows a clear error.
-  const accounts = await api<{ data: { email: string; name: string; role: Role }[] }>("/auth/demo-accounts").catch(() => ({ data: [] }));
+  const accounts = await api<{ data: { email: string; name: string; role: Role }[]; meta?: { password: string } }>("/auth/demo-accounts").catch(() => ({ data: [], meta: undefined }));
   const demoAccounts = accounts.data.map((u) => ({ email: u.email, name: u.name, roleLabel: ROLE_LABELS[u.role] }));
-  return <LoginForm next={safeNextPath(typeof next === "string" ? next : null)} demoAccounts={demoAccounts} />;
+  return <LoginForm next={safeNextPath(typeof next === "string" ? next : null)} demoAccounts={demoAccounts} demoPassword={accounts.meta?.password ?? null} />;
 }

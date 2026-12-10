@@ -16,7 +16,7 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
     env: {
-      SESSION_SECRET: "test-secret-0123456789-abcdefghijklmnop",
+      JWT_SECRET: "test-secret-0123456789-abcdefghijklmnop",
       MOCK_LATENCY_MS: "0",
     },
     coverage: {
