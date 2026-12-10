@@ -1,0 +1,51 @@
+{
+  "dataset": "worksphere-reports-samples",
+  "version": 1,
+  "schema": {
+    "activity": "GET /api/v1/exports/activity line (ActivityEvent)",
+    "knowledge": "KnowledgeDoc"
+  },
+  "created": "2026-12-10",
+  "files": [
+    {
+      "path": "activity-events.jsonl.gz",
+      "sha256": "2cb44d23927bdfe4f440e928a88721aaffa099933d617044054769a0a96fbfc8",
+      "bytes": 369519,
+      "records": 20000,
+      "kind": "activity",
+      "format": "jsonl+gzip",
+      "generator": "wsreports generate --events 20000 --tasks 600 --seed 2026 --bad-rate 0.005 --duplicate-rate 0.01",
+      "notes": "Synthetic activity export for org_acme with a few malformed and repeated lines on purpose."
+    },
+    {
+      "path": "activity-events-small.csv",
+      "sha256": "6cedfcb223db07286f75fd171241c722a76b485ac8914376ed7c894d03b6dff5",
+      "bytes": 44910,
+      "records": 301,
+      "kind": "activity",
+      "format": "csv",
+      "generator": "wsreports generate --events 300 --tasks 40 --seed 11, converted to CSV",
+      "notes": "Small clean CSV export for quick checks."
+    },
+    {
+      "path": "documents.jsonl",
+      "sha256": "23dafb3322df7d9ca469bbf09cdb3392e136e62820bf431366c0b742e4d12a7b",
+      "bytes": 4055,
+      "records": 17,
+      "kind": "knowledge",
+      "format": "jsonl",
+      "generator": "projects, tasks and comments of the seeded development database (apps/api/src/db/seed.ts), same text layout as the API indexer",
+      "notes": "Two organizations; run with --org to see the other one refused."
+    },
+    {
+      "path": "documents-edge-cases.jsonl",
+      "sha256": "3c6f56f632eaaa40087bf09ea4695df513a5d265914337d0c1c0fa469f0ea98d",
+      "bytes": 2152,
+      "records": 11,
+      "kind": "knowledge",
+      "format": "jsonl",
+      "generator": "hand written",
+      "notes": "Secrets and emails to redact, an exact repeat, a superseded version, owner-only access, a tombstone, blank text, bad roles, a naive timestamp, another org and a truncated line."
+    }
+  ]
+}

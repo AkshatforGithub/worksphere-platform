@@ -1,0 +1,11 @@
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge1", "sourceRef": "WS-201", "text": "WS-201: Rotate the staging key\nOld value was sk-live1234567890abcdefXYZ, ping ops@acme.example if it breaks.", "updatedAt": "2026-11-05T09:00:00Z"}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge1", "sourceRef": "WS-201", "text": "WS-201: Rotate the staging key\nOld value was sk-live1234567890abcdefXYZ, ping ops@acme.example if it breaks.", "updatedAt": "2026-11-05T09:00:00Z"}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge2", "sourceRef": "WS-202", "text": "WS-202: draft", "updatedAt": "2026-11-05T09:00:00Z"}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge2", "sourceRef": "WS-202", "text": "WS-202: Billing export   follows​ the audit export pattern.", "updatedAt": "2026-11-06T09:00:00Z"}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge3", "sourceRef": "WS-203", "text": "WS-203: Salary bands for the hiring plan", "updatedAt": "2026-11-05T09:00:00Z", "allowedRoles": ["org_owner"]}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge4", "sourceRef": "WS-204", "text": "", "updatedAt": "2026-11-07T09:00:00Z", "deleted": true}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge5", "sourceRef": "WS-205", "text": "   \n\t  ", "updatedAt": "2026-11-07T09:00:00Z"}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge6", "sourceRef": "WS-206", "text": "Unknown role", "updatedAt": "2026-11-07T09:00:00Z", "allowedRoles": ["platform_admin"]}
+{"orgId": "org_acme", "projectId": "p_platform", "sourceType": "task", "sourceId": "t_edge7", "sourceRef": "WS-207", "text": "No timezone", "updatedAt": "2026-11-07T09:00:00"}
+{"orgId": "org_globex", "projectId": "p_fleet", "sourceType": "task", "sourceId": "t_edge8", "sourceRef": "FL-9", "text": "Globex roadmap", "updatedAt": "2026-11-07T09:00:00Z"}
+{"orgId": "org_acme", "truncated
