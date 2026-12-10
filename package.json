@@ -19,6 +19,8 @@
     "build": "npm run build -w api && npm run build -w web",
     "lint": "npm run lint -w api && npm run lint -w web",
     "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
-    "test": "npm run test -w api && npm run test -w web"
+    "test": "npm run test -w api && npm run test -w web",
+    "reports:check": "cd packages/worksphere-reports && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest",
+    "reports": "cd packages/worksphere-reports && uv run wsreports"
   }
 }
