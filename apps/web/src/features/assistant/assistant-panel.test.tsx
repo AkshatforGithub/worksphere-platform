@@ -20,14 +20,28 @@ const okStream = () =>
     { type: "done" },
   ]);
 
-function setup(fetchImpl: typeof fetch, feedbackAction = vi.fn().mockResolvedValue({ ok: true, data: { rating: "up", correction: null } })) {
+function setup(
+  fetchImpl: typeof fetch,
+  feedbackAction = vi.fn().mockResolvedValue({ ok: true, data: { rating: "up", correction: null } }),
+  decisionAction = vi.fn().mockResolvedValue({ ok: true, data: { status: "confirmed", summary: "", result: { taskId: "tsk_1", key: "WS-146" } } }),
+) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const onChanged = vi.fn();
   render(
     <QueryClientProvider client={client}>
-      <AssistantPanel projectId="p_platform" projectName="Platform v2" storageKey="test" modelLabel="demo model" feedbackAction={feedbackAction} fetchImpl={fetchImpl} />
+      <AssistantPanel
+        projectId="p_platform"
+        projectName="Platform v2"
+        storageKey="test"
+        modelLabel="demo model"
+        feedbackAction={feedbackAction}
+        decisionAction={decisionAction}
+        onChanged={onChanged}
+        fetchImpl={fetchImpl}
+      />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), feedbackAction };
+  return { user: userEvent.setup(), feedbackAction, decisionAction, onChanged };
 }
 
 beforeEach(() => sessionStorage.clear());
@@ -125,3 +139,56 @@ describe("AssistantPanel", () => {
     ]);
   });
 });
+
+describe("AssistantPanel: proposals and safety", () => {
+  const proposalStream = () =>
+    ndjson([
+      { type: "meta", answerId: "ans_3", sources, notes: [], model: "fake-fixture", provider: "fake", promptVersion: "assistant.v3" },
+      { type: "delta", text: "I can add that task. Confirm to create it." },
+      { type: "proposal", actionId: "act_1", tool: "create_task", summary: 'Create task "Update the SSO checklist", high priority', args: {}, expiresAt: "2099-01-01T00:00:00Z" },
+      { type: "done", citations: [], unknownKeys: [], redacted: [], blockedActions: 0 },
+    ]);
+
+  it("shows a proposal that changes nothing until confirmed, then links the new task", async () => {
+    const { user, decisionAction, onChanged } = setup(vi.fn().mockResolvedValue(proposalStream()));
+    await user.type(screen.getByLabelText("Your question"), "Create a task to update the SSO checklist{Enter}");
+    const card = await screen.findByRole("region", { name: "Proposed change" });
+    expect(card).toHaveTextContent('Create task "Update the SSO checklist", high priority');
+    expect(decisionAction).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+    expect(decisionAction).toHaveBeenCalledWith({ actionId: "act_1", decision: "confirm" });
+    expect(await screen.findByRole("link", { name: "WS-146" })).toHaveAttribute("href", "#task-WS-146");
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Create task" })).toBeNull();
+  });
+
+  it("dismisses a proposal, and shows a refusal without losing the buttons", async () => {
+    const refused = vi.fn().mockResolvedValueOnce({ ok: false, code: "CONFLICT", message: "This proposal has expired. Ask the assistant again." });
+    refused.mockResolvedValueOnce({ ok: true, data: { status: "rejected", summary: "", result: null } });
+    const { user, onChanged } = setup(vi.fn().mockResolvedValue(proposalStream()), undefined, refused);
+    await user.type(screen.getByLabelText("Your question"), "Create a task{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Create task" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This proposal has expired.");
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByText("Dismissed. Nothing was changed.")).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("renders model output as plain text: no markup, scripts or links except real citations", async () => {
+    const hostile = ndjson([
+      { type: "meta", answerId: "ans_4", sources, model: "m", provider: "p", promptVersion: "assistant.v3" },
+      { type: "delta", text: '<img src=x onerror="alert(1)"><script>alert(2)</script> [click](javascript:alert(3)) <a href="//evil">x</a> see [WS-131]' },
+      { type: "done", citations: ["WS-131"], unknownKeys: [], redacted: ["link"], blockedActions: 1 },
+    ]);
+    const { user } = setup(vi.fn().mockResolvedValue(hostile));
+    await user.type(screen.getByLabelText("Your question"), "hi{Enter}");
+    await screen.findByRole("link", { name: "[WS-131]" });
+    expect(document.querySelector("img, script, iframe, a[href^='javascript'], a[href*='evil']")).toBeNull();
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#task-WS-131"]);
+    expect(screen.getByText(/<script>alert\(2\)<\/script>/)).toBeInTheDocument();
+    expect(screen.getByText(/Links or personal details were removed/)).toBeInTheDocument();
+    expect(screen.getByText(/tried an action it isn't allowed to take/)).toBeInTheDocument();
+  });
+});
+

@@ -1,8 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { assistantFeedbackAction } from "@/server/actions";
+import { assistantDecisionAction, assistantFeedbackAction } from "@/server/actions";
 import { AssistantPanel } from "./assistant-panel";
 
 type Props = { projectId: string; projectName: string; userId: string; modelLabel: string };
@@ -12,6 +13,7 @@ type Props = { projectId: string; projectName: string; userId: string; modelLabe
  * Escape closes it and focus returns to the button that opened it.
  */
 export function AssistantDrawer({ projectId, projectName, userId, modelLabel }: Props) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const openerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -67,6 +69,9 @@ export function AssistantDrawer({ projectId, projectName, userId, modelLabel }: 
             storageKey={`ws-assistant:${userId}:${projectId}`}
             modelLabel={modelLabel}
             feedbackAction={assistantFeedbackAction}
+            decisionAction={assistantDecisionAction}
+            // A confirmed task should appear on the board straight away.
+            onChanged={() => router.refresh()}
           />
         </div>
       </aside>

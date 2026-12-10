@@ -9,6 +9,10 @@ import { askAssistant, splitCitations } from "./stream";
 
 type Feedback = { rating: "up" | "down"; correction: string | null };
 type FeedbackAction = (input: { answerId: string; rating: "up" | "down"; correction?: string | null }) => Promise<ActionResult<Feedback>>;
+type Decision = { status: string; summary: string; result: { taskId?: string; key?: string } | null };
+type DecisionAction = (input: { actionId: string; decision: "confirm" | "reject" }) => Promise<ActionResult<Decision>>;
+/** A change the assistant proposed; nothing happens until the person confirms. */
+type Proposal = { actionId: string; summary: string; expiresAt: string; state: "pending" | "confirmed" | "rejected"; createdKey?: string };
 
 export type Turn =
   | { id: string; role: "user"; content: string }
@@ -22,6 +26,10 @@ export type Turn =
       sources?: AssistantSource[];
       notes?: AssistantNote[];
       feedback?: Feedback;
+      proposal?: Proposal;
+      /** Safety notices from the server: what was removed or refused. */
+      redacted?: string[];
+      blockedActions?: number;
     };
 
 const QUESTION_MAX = 1000;
@@ -34,11 +42,14 @@ type Props = {
   storageKey: string;
   modelLabel: string;
   feedbackAction: FeedbackAction;
+  decisionAction: DecisionAction;
+  /** Called after a confirmed change, so the page can show it. */
+  onChanged?: () => void;
   fetchImpl?: typeof fetch;
 };
 
 /** Conversation with the assistant about one project. */
-export function AssistantPanel({ projectId, projectName, storageKey, modelLabel, feedbackAction, fetchImpl }: Props) {
+export function AssistantPanel({ projectId, projectName, storageKey, modelLabel, feedbackAction, decisionAction, onChanged, fetchImpl }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
@@ -88,7 +99,9 @@ export function AssistantPanel({ projectId, projectName, storageKey, modelLabel,
       for await (const event of askAssistant({ projectId, messages: [...history, { role: "user", content: q }] }, controller.signal, fetchImpl)) {
         if (event.type === "meta") update(answerId, () => ({ answerId: event.answerId, sources: event.sources, notes: event.notes ?? [] }));
         else if (event.type === "delta") update(answerId, (t) => ({ content: t.content + event.text }));
-        else if (event.type === "done") update(answerId, () => ({ status: "done" }));
+        else if (event.type === "proposal")
+          update(answerId, () => ({ proposal: { actionId: event.actionId, summary: event.summary, expiresAt: event.expiresAt, state: "pending" } }));
+        else if (event.type === "done") update(answerId, () => ({ status: "done", redacted: event.redacted ?? [], blockedActions: event.blockedActions ?? 0 }));
         else update(answerId, () => ({ status: "error", error: event.message }));
       }
       if (controller.signal.aborted) update(answerId, () => ({ status: "cancelled" }));
@@ -134,7 +147,17 @@ export function AssistantPanel({ projectId, projectName, storageKey, modelLabel,
               <p className="whitespace-pre-wrap text-strong">{t.content}</p>
             </div>
           ) : (
-            <AnswerView key={t.id} turn={t} feedbackAction={feedbackAction} onFeedback={(f) => update(t.id, () => ({ feedback: f }))} />
+            <AnswerView
+              key={t.id}
+              turn={t}
+              feedbackAction={feedbackAction}
+              onFeedback={(f) => update(t.id, () => ({ feedback: f }))}
+              decisionAction={decisionAction}
+              onDecided={(p) => {
+                update(t.id, () => ({ proposal: p }));
+                if (p.state === "confirmed") onChanged?.();
+              }}
+            />
           ),
         )}
       </div>
@@ -192,10 +215,14 @@ function AnswerView({
   turn,
   feedbackAction,
   onFeedback,
+  decisionAction,
+  onDecided,
 }: {
   turn: Extract<Turn, { role: "assistant" }>;
   feedbackAction: FeedbackAction;
   onFeedback: (f: Feedback) => void;
+  decisionAction: DecisionAction;
+  onDecided: (p: Proposal) => void;
 }) {
   const sources = turn.sources ?? [];
   const byKey = new Map(sources.map((s) => [s.key, s]));
@@ -228,6 +255,15 @@ function AnswerView({
       {turn.status === "error" ? (
         <p role="alert" className="mt-2 text-danger">
           {turn.error}
+        </p>
+      ) : null}
+
+      {turn.proposal ? <ProposalCard proposal={turn.proposal} action={decisionAction} onDecided={onDecided} /> : null}
+
+      {turn.status === "done" && (turn.redacted?.length || turn.blockedActions) ? (
+        <p className="mt-2 text-xs text-muted">
+          {turn.redacted?.length ? "Links or personal details were removed from this answer. " : ""}
+          {turn.blockedActions ? "The assistant tried an action it isn't allowed to take; it was blocked." : ""}
         </p>
       ) : null}
       {turn.status === "cancelled" ? <p className="mt-2 text-xs text-muted">stopped</p> : null}
@@ -354,5 +390,59 @@ function FeedbackButton({ pressed, children, ...rest }: { pressed: boolean; chil
     >
       {children}
     </button>
+  );
+}
+
+function ProposalCard({ proposal, action, onDecided }: { proposal: Proposal; action: DecisionAction; onDecided: (p: Proposal) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const decide = useMutation({
+    mutationFn: async (decision: "confirm" | "reject") => {
+      const res = await action({ actionId: proposal.actionId, decision });
+      if (!res.ok) throw new Error(res.message);
+      return res.data;
+    },
+    onSuccess: (data, decision) => {
+      setError(null);
+      onDecided({ ...proposal, state: decision === "confirm" ? "confirmed" : "rejected", createdKey: data.result?.key });
+    },
+    onError: (err) => setError(err instanceof Error ? err.message : "That didn't work. Try again."),
+  });
+
+  return (
+    <section aria-label="Proposed change" className="mt-3 rounded-ws border border-accent/50 bg-surface-2 p-3 text-sm">
+      <p className="font-mono text-[11px] uppercase tracking-wide text-accent">proposed change · needs your confirmation</p>
+      <p className="mt-1 text-strong">{proposal.summary}</p>
+      {proposal.state === "pending" ? (
+        <div className="mt-2 flex gap-2">
+          <Button variant="primary" loading={decide.isPending && decide.variables === "confirm"} loadingText="creating…" disabled={decide.isPending} onClick={() => decide.mutate("confirm")}>
+            Create task
+          </Button>
+          <Button variant="ghost" disabled={decide.isPending} onClick={() => decide.mutate("reject")}>
+            Dismiss
+          </Button>
+        </div>
+      ) : proposal.state === "confirmed" ? (
+        <p role="status" className="mt-2 text-xs text-muted">
+          Created{" "}
+          {proposal.createdKey ? (
+            <a href={`#task-${proposal.createdKey}`} className="font-mono text-accent">
+              {proposal.createdKey}
+            </a>
+          ) : (
+            "the task"
+          )}
+          .
+        </p>
+      ) : (
+        <p role="status" className="mt-2 text-xs text-muted">
+          Dismissed. Nothing was changed.
+        </p>
+      )}
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }

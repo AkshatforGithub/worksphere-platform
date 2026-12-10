@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiError, fakeApi } from "../../tests/helpers/fake-api";
 import { getCookie, RedirectError, signInAs, signOut } from "../../tests/helpers/next-mocks";
-import { assistantFeedbackAction, createProjectAction, inviteMemberAction, signInAction, signOutAction } from "./actions";
+import { assistantDecisionAction, assistantFeedbackAction, createProjectAction, inviteMemberAction, signInAction, signOutAction } from "./actions";
 
 vi.mock("next/headers", async () => (await import("../../tests/helpers/next-mocks")).headersMock);
 vi.mock("next/navigation", async () => (await import("../../tests/helpers/next-mocks")).navigationMock);
@@ -135,3 +135,24 @@ describe("assistantFeedbackAction", () => {
     expect(await assistantFeedbackAction({ answerId: "x", rating: "meh" })).toMatchObject({ ok: false, code: "VALIDATION" });
   });
 });
+
+describe("assistantDecisionAction", () => {
+  it("confirms or dismisses a proposal through the API as the signed-in user", async () => {
+    await signInAs("u_member");
+    const api = fakeApi({
+      "POST /assistant/actions/act_1/confirm": () => ({ body: { data: { status: "confirmed", summary: "s", result: { taskId: "tsk_1", key: "WS-146" } } } }),
+      "POST /assistant/actions/act_2/reject": () => ({ body: { data: { status: "rejected", summary: "s", result: null } } }),
+    });
+    expect(await assistantDecisionAction({ actionId: "act_1", decision: "confirm" })).toMatchObject({ ok: true, data: { result: { key: "WS-146" } } });
+    expect(await assistantDecisionAction({ actionId: "act_2", decision: "reject" })).toMatchObject({ ok: true, data: { status: "rejected" } });
+    expect(api.calls.map((c) => c.path)).toEqual(["/assistant/actions/act_1/confirm", "/assistant/actions/act_2/reject"]);
+  });
+
+  it("passes on the API's refusal and rejects unknown decisions", async () => {
+    await signInAs("u_member");
+    fakeApi({ "POST /assistant/actions/act_3/confirm": () => apiError(404, "NOT_FOUND", "Proposal not found.") });
+    expect(await assistantDecisionAction({ actionId: "act_3", decision: "confirm" })).toEqual({ ok: false, code: "NOT_FOUND", message: "Proposal not found." });
+    expect(await assistantDecisionAction({ actionId: "act_3", decision: "approve-everything" })).toMatchObject({ ok: false, code: "VALIDATION" });
+  });
+});
+

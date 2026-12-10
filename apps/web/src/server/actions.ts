@@ -106,3 +106,25 @@ export async function assistantFeedbackAction(
     return fromApiError(err);
   }
 }
+
+const decisionSchema = z.object({ actionId: z.string().min(1).max(64), decision: z.enum(["confirm", "reject"]) });
+export type DecisionResult = { status: string; summary: string; result: { taskId?: string; key?: string } | null };
+
+/**
+ * The person who asked confirms or dismisses a change the assistant proposed.
+ * The API re-checks who may decide, the allowlist and the permissions, and runs
+ * the change as this user.
+ */
+export async function assistantDecisionAction(input: unknown): Promise<ActionResult<DecisionResult>> {
+  const parsed = decisionSchema.safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  const { actionId, decision } = parsed.data;
+  try {
+    const { data } = await apiAsUser<{ data: DecisionResult }>(`/assistant/actions/${encodeURIComponent(actionId)}/${decision}`, { method: "POST" });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
