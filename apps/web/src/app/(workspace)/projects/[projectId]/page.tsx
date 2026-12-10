@@ -3,6 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Card, PageSkeleton } from "@/components/ui/feedback";
 import { STATUS_COLUMNS, TaskCard } from "@/features/tasks/task-card";
+import { AssistantDrawer } from "@/features/assistant/assistant-drawer";
+import { getAiConfig, isAssistantEnabled } from "@/server/ai/config";
+import { requireOrgUser } from "@/server/auth/session";
 import { getProjectWithTasks } from "@/server/data/workspace";
 
 export const metadata: Metadata = { title: "Project board" };
@@ -19,18 +22,31 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
   const { projectId } = await params;
   // Returns 404 for projects in other organizations (tenant check in the data layer).
   const { project, tasks } = await getProjectWithTasks(projectId);
+  const user = await requireOrgUser();
+  const ai = getAiConfig();
 
   return (
     <>
       <nav aria-label="Breadcrumb" className="mb-3 text-muted">
         <Link href="/projects" className="hover:text-accent">projects</Link> / <span className="text-strong">{project.name}</span>
       </nav>
-      <div className="mb-4">
-        <h1 className="text-xl font-semibold">
-          <span className="text-accent" aria-hidden="true">~/ </span>
-          {project.name}
-        </h1>
-        <p className="mt-1 text-muted">{project.description}</p>
+      <div className="mb-4 flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-semibold">
+            <span className="text-accent" aria-hidden="true">~/ </span>
+            {project.name}
+          </h1>
+          <p className="mt-1 text-muted">{project.description}</p>
+        </div>
+        {/* The assistant is optional: when it's turned off the board works exactly the same. */}
+        {isAssistantEnabled(ai) ? (
+          <AssistantDrawer
+            projectId={project.id}
+            projectName={project.name}
+            userId={user.id}
+            modelLabel={ai.provider === "fake" ? "demo model with fixed answers" : `model ${ai.model}`}
+          />
+        ) : null}
       </div>
       {project.milestone ? (
         <Card className="mb-5 flex flex-wrap items-center gap-4 py-3">

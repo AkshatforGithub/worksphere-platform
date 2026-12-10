@@ -21,7 +21,7 @@ function formatDate(iso: string): string {
 export function TaskCard({ task, showProject = false }: { task: TaskView; showProject?: boolean }) {
   const overdue = isOverdue(task);
   return (
-    <article className="rounded-ws border border-line bg-surface p-3 shadow-card" aria-label={`${task.key}: ${task.title}`}>
+    <article id={`task-${task.key}`} className="scroll-mt-4 rounded-ws border border-line bg-surface p-3 shadow-card" aria-label={`${task.key}: ${task.title}`}>
       <p className="font-mono text-[11px] text-muted">
         {task.key}
         {showProject ? ` · ${task.projectName}` : ""}
