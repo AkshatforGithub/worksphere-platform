@@ -63,7 +63,7 @@ jobs:
         run: npm run docs:api -w api && git diff --exit-code docs/api
       - name: Upload test and evaluation reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: node-reports
           path: |
