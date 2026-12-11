@@ -1,0 +1,222 @@
+# Production-like WorkSphere stack: every service in a container, built from
+# this repository. (docker-compose.dev.yml only runs the databases for local
+# development and tests.)
+#
+#   cp .env.example .env        # fill in the secrets
+#   docker compose up -d --build
+#   docker compose run --rm migrate node dist/db/seed.js   # optional demo data (wipes the database)
+#   open http://localhost:3100  # WEB_PORT
+#
+# Networks: only web and api publish ports, on 127.0.0.1. Postgres and Redis sit
+# on an internal network with no route out and no published port.
+name: worksphere-stack
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true # forwards SIGTERM so the services shut down gracefully
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-api-image: &api-image
+  image: worksphere/api:${IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+
+# Settings shared by the API, the worker and the migrate job. AI settings are
+# passed through from .env; nothing model-related is in the image.
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://worksphere_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/worksphere
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  CORS_ORIGINS: http://localhost:${WEB_PORT:-3100}
+  PUBLIC_API_URL: http://localhost:${API_PORT:-4100}
+  WEB_URL: http://localhost:${WEB_PORT:-3100}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  # Empty ANALYTICS_URL in .env switches analytics off; the board still works.
+  ANALYTICS_URL: ${ANALYTICS_URL-http://analytics:8100}
+  ANALYTICS_SERVICE_SECRET: ${ANALYTICS_SERVICE_SECRET:?set ANALYTICS_SERVICE_SECRET in .env}
+  AI_PROVIDER: ${AI_PROVIDER:-fake}
+  AI_BASE_URL: ${AI_BASE_URL:-https://api.groq.com/openai/v1}
+  AI_MODEL: ${AI_MODEL:-}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_TOOLS: ${AI_TOOLS-create_task,add_comment}
+  AI_AGENTS: ${AI_AGENTS-triage}
+  AI_DATA_SOURCES: ${AI_DATA_SOURCES:-project,task,comment}
+  AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-10}
+  AI_RATE_LIMIT_PER_DAY: ${AI_RATE_LIMIT_PER_DAY:-200}
+  MCP_ENABLED: ${MCP_ENABLED:-true}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+  EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+  EMBEDDING_VERSION: ${EMBEDDING_VERSION:-1}
+  STORAGE_DRIVER: local
+  STORAGE_LOCAL_DIR: /data/uploads
+  EMAIL_DRIVER: ${EMAIL_DRIVER:-log}
+  SMTP_URL: ${SMTP_URL:-smtp://127.0.0.1:1026}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: worksphere
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: worksphere
+      # Read by deploy/postgres-init/10-roles.sh on first start.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?set ANALYTICS_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worksphere -d worksphere"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # Append-only file so queued jobs survive a restart; never evict queue keys.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  # One-shot: applies migrations as the database owner, then exits. The API and
+  # worker wait for it. Also runs the seed and reindex on demand (see the top).
+  migrate:
+    <<: [*api-image]
+    command: ["node", "dist/db/migrate.js"]
+    restart: "no"
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://worksphere:${POSTGRES_PASSWORD}@postgres:5432/worksphere
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  api:
+    <<: [*hardened, *api-image]
+    environment:
+      <<: *api-env
+      # true: the API also runs the worker (how the single free Render instance runs it).
+      WORKER_IN_PROCESS: ${WORKER_IN_PROCESS:-false}
+    ports:
+      - "127.0.0.1:${API_PORT:-4100}:4000"
+    volumes:
+      - uploads:/data/uploads
+    networks: [edge, backend, data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  # Same image as the API, other command: outbox dispatcher, queues, schedules.
+  worker:
+    <<: [*hardened, *api-image]
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *api-env
+      WORKER_HEALTH_PORT: 4001
+    volumes:
+      - uploads:/data/uploads
+    # egress: the worker calls the model provider (triage agent) and the email provider.
+    networks: [backend, data, egress]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  analytics:
+    <<: *hardened
+    image: worksphere/analytics:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    environment:
+      PORT: 8100
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # SELECT-only role, read-only transactions, 10 s statement timeout.
+      DATABASE_URL: postgresql://worksphere_analytics:${ANALYTICS_DB_PASSWORD}@postgres:5432/worksphere
+      ANALYTICS_SERVICE_SECRET: ${ANALYTICS_SERVICE_SECRET}
+      AI_PROVIDER: ${ANALYTICS_AI_PROVIDER:-${AI_PROVIDER:-fake}}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.groq.com/openai/v1}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_FALLBACK_MODEL: ${AI_FALLBACK_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      EMBEDDING_VERSION: ${EMBEDDING_VERSION:-1}
+    # Not published: only the API calls it, with a short-lived service token.
+    networks: [backend, data, egress]
+    depends_on:
+      postgres: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  web:
+    <<: *hardened
+    image: worksphere/web:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      API_URL: http://api:4000
+    tmpfs: ["/tmp", "/app/apps/web/.next/cache:uid=1000,gid=1000"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
+    networks: [edge, backend]
+    depends_on:
+      api: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+networks:
+  # Published ports and outbound internet (model provider for the assistant).
+  edge: {}
+  # Outbound only, nothing published: worker and analytics reach the model and email providers.
+  egress: {}
+  # Service to service: web -> api -> analytics. No route out.
+  backend: { internal: true }
+  # Postgres and Redis. No route out, no published ports.
+  data: { internal: true }
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:

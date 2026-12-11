@@ -1,0 +1,27 @@
+# Keep build contexts small and free of secrets. Images get config from the
+# environment at run time, never from files baked in.
+.git
+.github
+.handoff
+CLAUDE.md
+archives
+docs
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+**/.data
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/test-results
+**/playwright-report
+packages/worksphere-reports/data
+packages/worksphere-reports/tests
+services/analytics/tests
