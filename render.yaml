@@ -1,0 +1,154 @@
+# Render Blueprint for WorkSphere, all on free plans (New > Blueprint in the
+# Render dashboard, pick this repo and branch).
+#
+#   worksphere-api        Express API with the worker inside (WORKER_IN_PROCESS).
+#                         Runs migrations on start: the free plan has no pre-deploy step.
+#   worksphere-analytics  FastAPI analytics service.
+#   worksphere-redis      Key Value (Redis) for queues and live updates.
+#
+# Postgres is on Neon (Render's free Postgres is deleted after 30 days), the web
+# app on Vercel, attachments on Cloudflare R2, email through Resend.
+# Values marked `sync: false` are entered in the dashboard; none live in git.
+#
+# Free-plan behaviour to know about:
+# - Services sleep after 15 minutes without requests; the next request waits
+#   about a minute. The worker sleeps with the API, so reminders run only while
+#   it is awake. Open the API's /health before a demo.
+# - Free services can't receive private-network traffic, so the API calls
+#   analytics at its public https address (with a signed service token).
+# - The free Key Value keeps nothing on restart. Events not yet queued stay in
+#   Postgres and are queued again; jobs already queued but not yet run are lost.
+#
+# Region: Virginia, next to Vercel's default function region (iad1). Create the
+# Neon project in AWS us-east-1 to match.
+
+services:
+  - type: web
+    name: worksphere-api
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    dockerCommand: ./start-hosted.sh
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Neon, direct (not "-pooler") endpoints with ?sslmode=require: the outbox
+      # uses LISTEN/NOTIFY and advisory locks, which a transaction pooler breaks.
+      - key: DATABASE_URL # worksphere_app role (deploy/neon/roles.sql)
+        sync: false
+      - key: MIGRATE_DATABASE_URL # neondb_owner, used only to migrate on start
+        sync: false
+      - key: REDIS_HOST
+        fromService: { type: keyvalue, name: worksphere-redis, property: host }
+      - key: REDIS_PORT
+        fromService: { type: keyvalue, name: worksphere-redis, property: port }
+      - key: WORKER_IN_PROCESS
+        value: "true"
+      # Same value as JWT_SECRET on Vercel. 32+ characters.
+      - key: JWT_SECRET
+        sync: false
+      # Requests come through Render's proxy.
+      - key: TRUST_PROXY
+        value: "1"
+      # The Vercel address, e.g. https://worksphere-platform-ten.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WEB_URL
+        sync: false
+      # PUBLIC_API_URL defaults to this service's own address (RENDER_EXTERNAL_URL).
+      - key: LOG_LEVEL
+        value: info
+
+      # Analytics: its public address, e.g. https://worksphere-analytics.onrender.com
+      # Leave empty to switch analytics off.
+      - key: ANALYTICS_URL
+        sync: false
+      - key: ANALYTICS_SERVICE_SECRET
+        generateValue: true
+
+      # AI: Groq, OpenAI-compatible. Set AI_PROVIDER to off (feature hidden) or
+      # fake (fixed answers) to degrade without a redeploy of code.
+      - key: AI_PROVIDER
+        value: openai-compatible
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: openai/gpt-oss-120b
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_TOOLS
+        value: create_task,add_comment
+      - key: AI_AGENTS
+        value: triage
+      - key: MCP_ENABLED
+        value: "true"
+      - key: EMBEDDING_PROVIDER
+        value: local
+      - key: EMBEDDING_VERSION
+        value: "1"
+
+      # Attachments on Cloudflare R2 (S3 API). Endpoint: https://<account-id>.r2.cloudflarestorage.com
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_REGION
+        value: auto
+
+      # Email through Resend's HTTP API (free services can't send SMTP). Without a
+      # verified domain Resend only delivers to the account owner's address.
+      - key: EMAIL_DRIVER
+        value: resend
+      - key: EMAIL_FROM
+        value: WorkSphere <onboarding@resend.dev>
+      - key: RESEND_API_KEY
+        sync: false
+
+  - type: web
+    name: worksphere-analytics
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./services/analytics/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      # Neon, worksphere_analytics role (SELECT only), direct endpoint, ?sslmode=require.
+      - key: DATABASE_URL
+        sync: false
+      - key: ANALYTICS_SERVICE_SECRET
+        fromService: { type: web, name: worksphere-api, envVarKey: ANALYTICS_SERVICE_SECRET }
+      - key: LOG_LEVEL
+        value: info
+      - key: AI_PROVIDER
+        value: openai-compatible
+      - key: AI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: AI_MODEL
+        value: openai/gpt-oss-120b
+      - key: AI_FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: AI_API_KEY
+        sync: false
+      - key: EMBEDDING_VERSION
+        value: "1"
+
+  - type: keyvalue
+    name: worksphere-redis
+    plan: free
+    region: virginia
+    # Queue keys must never be evicted to free memory.
+    maxmemoryPolicy: noeviction
+    # No public access: only services in this workspace reach it.
+    ipAllowList: []

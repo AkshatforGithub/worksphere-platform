@@ -3,6 +3,7 @@
 #   api:    node dist/index.js   (default)
 #   worker: node dist/worker.js
 #   migrate/seed: node dist/db/migrate.js, node dist/db/seed.js
+#   hosted, one instance: ./start-hosted.sh (migrate, then the API with the worker inside)
 # Build from the repository root: docker build -f apps/api/Dockerfile .
 
 FROM node:24-alpine AS base
@@ -33,6 +34,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/package.json ./apps/api/
 COPY apps/api/drizzle ./apps/api/drizzle
+COPY --chmod=755 apps/api/start-hosted.sh ./apps/api/
 RUN mkdir -p /data/uploads && chown node:node /data/uploads
 WORKDIR /app/apps/api
 USER node

@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://worksphere-platform-ten.vercel.app"],
+    "AllowedMethods": ["GET", "PUT", "HEAD"],
+    "AllowedHeaders": ["content-type"],
+    "ExposeHeaders": ["etag"],
+    "MaxAgeSeconds": 3600
+  }
+]
