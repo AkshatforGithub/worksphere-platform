@@ -14,6 +14,7 @@ import { inviteMemberSchema, type InviteMemberInput, type InviteMemberValues } f
 const ROLE_OPTIONS = [
   { value: "member", label: ROLE_LABELS.member },
   { value: "project_manager", label: ROLE_LABELS.project_manager },
+  { value: "auditor", label: ROLE_LABELS.auditor },
 ] as const;
 
 /** The action is a prop so the form can be tested without a server. */

@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { INVITABLE_ROLES } from "@/lib/auth/roles";
+import { NOTIFY_TARGETS, WORKFLOW_TRIGGERS } from "@/features/workflows/types";
 
 const trimmed = (field: string) => z.string({ error: `${field} is required` }).trim();
 
@@ -40,3 +41,41 @@ export const inviteMemberSchema = z.object({
 });
 export type InviteMemberInput = z.input<typeof inviteMemberSchema>;
 export type InviteMemberValues = z.output<typeof inviteMemberSchema>;
+
+const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
+const TASK_PRIORITIES = ["low", "medium", "high"] as const;
+
+/**
+ * The rule form. Flat fields (easy to bind to inputs); the server action turns
+ * them into the API's { conditions, action } shape. Empty condition = "any".
+ */
+export const workflowRuleSchema = z
+  .object({
+    name: trimmed("Name").min(2, "Name must be at least 2 characters").max(80, "Name must be 80 characters or fewer"),
+    trigger: z.enum(WORKFLOW_TRIGGERS, { error: "Choose when the rule runs" }),
+    status: z.enum(["", ...TASK_STATUSES]).default(""),
+    priority: z.enum(["", ...TASK_PRIORITIES]).default(""),
+    actionType: z.enum(["notify", "set_priority", "assign"], { error: "Choose what the rule does" }),
+    target: z.enum(NOTIFY_TARGETS).default("assignee"),
+    message: z.string().trim().max(140, "Keep the message under 140 characters").default(""),
+    setPriority: z.enum(TASK_PRIORITIES).default("high"),
+    userId: z.string().trim().max(64).default(""),
+  })
+  .superRefine((v, ctx) => {
+    if (v.actionType === "assign" && !v.userId) ctx.addIssue({ code: "custom", path: ["userId"], message: "Choose who gets the task" });
+    if (v.actionType === "notify" && v.message && v.message.length < 2) ctx.addIssue({ code: "custom", path: ["message"], message: "Write at least 2 characters, or leave it empty" });
+  });
+export type WorkflowRuleInput = z.input<typeof workflowRuleSchema>;
+export type WorkflowRuleValues = z.output<typeof workflowRuleSchema>;
+
+/** The API's body for a rule built from the form's values. */
+export function toRuleBody(v: WorkflowRuleValues) {
+  const conditions = { ...(v.status ? { status: v.status } : {}), ...(v.priority ? { priority: v.priority } : {}) };
+  const action =
+    v.actionType === "notify"
+      ? { type: "notify" as const, target: v.target, ...(v.message ? { message: v.message } : {}) }
+      : v.actionType === "set_priority"
+        ? { type: "set_priority" as const, priority: v.setPriority }
+        : { type: "assign" as const, userId: v.userId };
+  return { name: v.name, trigger: v.trigger, conditions, action };
+}

@@ -15,6 +15,8 @@ type Props = {
   userId: string;
   /** Owners and project managers may remove anyone's file (the API enforces it). */
   canModerate: boolean;
+  /** Auditors see and download files but can't add or remove them (the API enforces it). */
+  readOnly?: boolean;
   startAction: (input: { taskId: string; fileName: string; contentType: string; sizeBytes: number; sha256: string }) => Promise<ActionResult<{ attachment: Attachment; upload: SignedUpload }>>;
   completeAction: (input: { attachmentId: string }) => Promise<ActionResult<Attachment>>;
   deleteAction: (input: { attachmentId: string }) => Promise<ActionResult<{ attachmentId: string }>>;
@@ -46,7 +48,7 @@ const STEP_TEXT: Record<Step, string> = { hashing: "reading the file…", upload
  * short-lived signed URL; WorkSphere then checks the size and SHA-256 before
  * the file appears for everyone.
  */
-export function AttachmentsPanel({ taskId, initial, enabled, maxBytes, userId, canModerate, startAction, completeAction, deleteAction, hash = sha256Hex, put = defaultPut }: Props) {
+export function AttachmentsPanel({ taskId, initial, enabled, maxBytes, userId, canModerate, readOnly = false, startAction, completeAction, deleteAction, hash = sha256Hex, put = defaultPut }: Props) {
   const [files, setFiles] = useState(initial);
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function AttachmentsPanel({ taskId, initial, enabled, maxBytes, userId, c
       </div>
       {files.length === 0 ? (
         <div className="mt-3">
-          <EmptyState title="no files yet">{enabled ? "Attach specs, screenshots or exports." : null}</EmptyState>
+          <EmptyState title="no files yet">{enabled && !readOnly ? "Attach specs, screenshots or exports." : null}</EmptyState>
         </div>
       ) : (
         <ul aria-label="Attached files" className="mt-3 divide-y divide-line">
@@ -110,7 +112,7 @@ export function AttachmentsPanel({ taskId, initial, enabled, maxBytes, userId, c
               <span className="text-xs text-muted">
                 {formatBytes(f.sizeBytes)} · {f.uploadedByName}
               </span>
-              {f.uploadedBy === userId || canModerate ? (
+              {!readOnly && (f.uploadedBy === userId || canModerate) ? (
                 <Button variant="ghost" aria-label={`remove ${f.fileName}`} disabled={pending || busy} onClick={() => remove(f)}>
                   remove
                 </Button>
@@ -120,7 +122,7 @@ export function AttachmentsPanel({ taskId, initial, enabled, maxBytes, userId, c
         </ul>
       )}
 
-      {enabled ? (
+      {readOnly ? null : enabled ? (
         <div className="mt-3 border-t border-line pt-3">
           <label className="flex flex-col gap-1 text-xs text-muted">
             attach a file (up to {formatBytes(maxBytes)})

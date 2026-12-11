@@ -38,7 +38,7 @@ export type ProjectSummary = {
 };
 
 export type Member = { id: string; name: string; email: string; role: Exclude<Role, "platform_admin"> };
-export type Invitation = { id: string; email: string; role: "project_manager" | "member"; createdAt: string };
+export type Invitation = { id: string; email: string; role: "project_manager" | "member" | "auditor"; createdAt: string };
 export type OrganizationRow = { id: string; name: string; slug: string; plan: string; createdAt: string; members: number; projects: number };
 export type Overview = {
   projects: number;

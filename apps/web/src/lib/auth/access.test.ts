@@ -15,6 +15,15 @@ describe("canAccess (route policy)", () => {
     ["member", "/members", false],
     ["member", "/my-tasks", true],
     ["member", "/dashboard", true],
+    ["member", "/audit", false],
+    ["org_owner", "/audit", true],
+    ["auditor", "/audit", true],
+    ["auditor", "/projects/p_platform/rules", true],
+    ["auditor", "/members", false],
+    ["auditor", "/my-tasks", false],
+    ["auditor", "/integrations", false],
+    ["auditor", "/api/assistant", false],
+    ["auditor", "/api/attachments/att_1/download", true],
   ];
 
   it.each(matrix)("%s → %s is %s", (role, path, expected) => {
@@ -49,6 +58,10 @@ describe("navFor (role-specific navigation)", () => {
     expect(navFor("org_owner").map((i) => i.href)).toContain("/members");
     expect(navFor("project_manager").map((i) => i.href)).not.toContain("/members");
     expect(navFor("member").map((i) => i.href)).not.toContain("/members");
+  });
+
+  it("gives auditors a read-only set of pages", () => {
+    expect(navFor("auditor").map((i) => i.href)).toEqual(["/dashboard", "/projects", "/audit"]);
   });
 
   it("gives platform admins the console only", () => {

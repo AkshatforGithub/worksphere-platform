@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canAccess, homeFor, safeNextPath } from "@/lib/auth/access";
 import { fail, ok, validationFailure, type ActionErrorCode, type ActionResult } from "@/lib/action-result";
-import { createProjectSchema, inviteMemberSchema, loginSchema } from "@/lib/schemas";
+import { createProjectSchema, inviteMemberSchema, loginSchema, toRuleBody, workflowRuleSchema } from "@/lib/schemas";
 import { api, apiAsUser, ApiError, clientInfo } from "@/server/api/client";
 import { endSession, getSessionUser, startSession } from "@/server/auth/session";
 import type { TokenPair } from "@/server/auth/tokens";
@@ -17,6 +17,7 @@ import type { AgentRun } from "@/features/agents/types";
 import type { NotificationItem } from "@/features/notifications/types";
 import type { Attachment, SignedUpload } from "@/features/attachments/types";
 import type { NewApiToken, PendingAction } from "@/features/integrations/types";
+import type { WorkflowRule, WorkflowRun } from "@/features/workflows/types";
 
 const CODES: readonly ActionErrorCode[] = ["VALIDATION", "UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND", "CONFLICT"];
 
@@ -392,6 +393,74 @@ export async function revokeApiTokenAction(input: unknown): Promise<ActionResult
   try {
     await apiAsUser(`/me/api-tokens/${encodeURIComponent(parsed.data.id)}`, { method: "DELETE" });
     return ok(parsed.data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+const ruleId = z.string().min(1).max(64);
+const createRuleSchema = z.object({ projectId: z.string().min(1).max(64), values: workflowRuleSchema });
+
+/** Creates a workflow rule. The API checks the role (owners and project managers), the project's tenant and the rule. */
+export async function createWorkflowRuleAction(input: unknown): Promise<ActionResult<WorkflowRule>> {
+  const parsed = createRuleSchema.safeParse(input);
+  if (!parsed.success) {
+    // Field errors are reported by the form's own field names, without the `values.` prefix.
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) fieldErrors[String(issue.path.at(-1) ?? "form")] ??= issue.message;
+    return fail("VALIDATION", "Please fix the highlighted fields.", fieldErrors);
+  }
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { data } = await apiAsUser<{ data: WorkflowRule }>(`/projects/${encodeURIComponent(parsed.data.projectId)}/workflow-rules`, {
+      method: "POST",
+      body: toRuleBody(parsed.data.values),
+    });
+    return ok(data);
+  } catch (err) {
+    const res = fromApiError(err);
+    // The API names nested fields ("action.userId"); the form knows them by their last part.
+    if (!res.ok && res.fieldErrors) res.fieldErrors = Object.fromEntries(Object.entries(res.fieldErrors).map(([k, m]) => [k.split(".").at(-1)!, m]));
+    return res;
+  }
+}
+
+/** Pauses or resumes a rule. `version` is the one the person saw; a stale one is refused (409). */
+export async function setWorkflowRuleEnabledAction(input: unknown): Promise<ActionResult<WorkflowRule>> {
+  const parsed = z.object({ ruleId, version: z.number().int().positive(), enabled: z.boolean() }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    const { ruleId: id, version, enabled } = parsed.data;
+    const { data } = await apiAsUser<{ data: WorkflowRule }>(`/workflow-rules/${encodeURIComponent(id)}`, { method: "PATCH", body: { version, enabled } });
+    return ok(data);
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function deleteWorkflowRuleAction(input: unknown): Promise<ActionResult<{ ruleId: string }>> {
+  const parsed = z.object({ ruleId }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    await apiAsUser(`/workflow-rules/${encodeURIComponent(parsed.data.ruleId)}`, { method: "DELETE" });
+    return ok({ ruleId: parsed.data.ruleId });
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
+export async function listWorkflowRunsAction(input: unknown): Promise<ActionResult<WorkflowRun[]>> {
+  const parsed = z.object({ ruleId }).safeParse(input);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const denied = await signedIn();
+  if (denied) return denied;
+  try {
+    return ok((await apiAsUser<{ data: WorkflowRun[] }>(`/workflow-rules/${encodeURIComponent(parsed.data.ruleId)}/runs`)).data);
   } catch (err) {
     return fromApiError(err);
   }

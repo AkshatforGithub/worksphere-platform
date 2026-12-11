@@ -73,6 +73,7 @@ async function TaskDetail({ params }: Pick<PageProps<"/projects/[projectId]/task
           maxBytes={storage.maxBytes}
           userId={user.id}
           canModerate={user.role === "org_owner" || user.role === "project_manager"}
+          readOnly={user.role === "auditor"}
           startAction={startUploadAction}
           completeAction={completeUploadAction}
           deleteAction={deleteAttachmentAction}

@@ -38,6 +38,14 @@ describe("AttachmentsPanel", () => {
     expect(screen.getByText(/2\.0 KB · Jay Member/)).toBeInTheDocument();
   });
 
+  it("lets an auditor download but not upload or remove", () => {
+    setup({ readOnly: true, canModerate: true });
+    expect(screen.getByRole("link", { name: "spec.pdf" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/attach a file/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/switched off/)).not.toBeInTheDocument();
+  });
+
   it("hashes, uploads to the signed URL, then asks for the check (success path)", async () => {
     const { startAction, put, completeAction } = setup();
     await userEvent.upload(screen.getByLabelText(/attach a file/), file("notes.pdf", "application/pdf"));

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Card, PageSkeleton } from "@/components/ui/feedback";
+import { Badge, Card, PageSkeleton } from "@/components/ui/feedback";
+import { buttonClass } from "@/components/ui/button";
 import { STATUS_COLUMNS, TaskCard } from "@/features/tasks/task-card";
 import { AssistantDrawer } from "@/features/assistant/assistant-drawer";
 import { requireOrgUser } from "@/server/auth/session";
@@ -44,8 +45,13 @@ async function Board({ params }: Pick<PageProps<"/projects/[projectId]">, "param
           </h1>
           <p className="mt-1 text-muted">{project.description}</p>
         </div>
-        {/* The assistant is optional: when it's turned off the board works exactly the same. */}
-        {user.features.assistant ? (
+        {user.role === "auditor" ? <Badge tone="warn">read-only</Badge> : null}
+        <Link href={`/projects/${project.id}/rules`} className={buttonClass("secondary")}>
+          workflow rules
+        </Link>
+        {/* The assistant is optional: when it's turned off the board works exactly the same.
+            Auditors don't get it: it can propose changes, and their access is read-only. */}
+        {user.features.assistant && user.role !== "auditor" ? (
           <AssistantDrawer
             projectId={project.id}
             projectName={project.name}

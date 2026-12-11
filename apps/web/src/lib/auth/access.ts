@@ -7,7 +7,7 @@
  *
  * Unknown paths are denied by default: a new page is invisible until it gets a rule.
  */
-import { WORKSPACE_ROLES, type Role } from "./roles";
+import { EDITOR_ROLES, WORKSPACE_ROLES, type Role } from "./roles";
 
 /** Pages anyone can open, signed in or not. */
 export const PUBLIC_PATHS = ["/login", "/forbidden"] as const;
@@ -17,12 +17,14 @@ type RouteRule = { prefix: string; roles: readonly Role[] };
 export const ROUTE_RULES: readonly RouteRule[] = [
   { prefix: "/admin", roles: ["platform_admin"] },
   { prefix: "/members", roles: ["org_owner"] },
+  { prefix: "/audit", roles: ["org_owner", "auditor"] },
   { prefix: "/dashboard", roles: WORKSPACE_ROLES },
   { prefix: "/projects", roles: WORKSPACE_ROLES },
-  { prefix: "/my-tasks", roles: WORKSPACE_ROLES },
-  { prefix: "/integrations", roles: WORKSPACE_ROLES },
+  // Auditors hold no tasks, tokens or feeds, and the assistant can propose changes: those pages are for editors.
+  { prefix: "/my-tasks", roles: EDITOR_ROLES },
+  { prefix: "/integrations", roles: EDITOR_ROLES },
   { prefix: "/api/attachments", roles: WORKSPACE_ROLES },
-  { prefix: "/api/assistant", roles: WORKSPACE_ROLES },
+  { prefix: "/api/assistant", roles: EDITOR_ROLES },
   { prefix: "/api/events", roles: WORKSPACE_ROLES },
 ];
 
@@ -63,6 +65,7 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/projects", label: "Projects", icon: "▤" },
     { href: "/my-tasks", label: "My tasks", icon: "✓" },
     { href: "/members", label: "Members", icon: "☺" },
+    { href: "/audit", label: "Audit log", icon: "§" },
     { href: "/integrations", label: "Integrations", icon: "⇄" },
   ],
   project_manager: [
@@ -76,6 +79,11 @@ const NAV: Record<Role, NavItem[]> = {
     { href: "/my-tasks", label: "My tasks", icon: "✓" },
     { href: "/projects", label: "Projects", icon: "▤" },
     { href: "/integrations", label: "Integrations", icon: "⇄" },
+  ],
+  auditor: [
+    { href: "/dashboard", label: "Overview", icon: "⌂" },
+    { href: "/projects", label: "Projects", icon: "▤" },
+    { href: "/audit", label: "Audit log", icon: "§" },
   ],
 };
 
