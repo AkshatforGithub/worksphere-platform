@@ -113,7 +113,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: pip-audit (analytics service)
         working-directory: services/analytics
-        run: uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --disable-pip
+        run: uv export --frozen --no-dev --no-emit-project --no-emit-local -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --disable-pip
 
   docker:
     name: Docker images
