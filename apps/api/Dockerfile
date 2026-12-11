@@ -6,7 +6,7 @@
 #   hosted, one instance: ./start-hosted.sh (migrate, then the API with the worker inside)
 # Build from the repository root: docker build -f apps/api/Dockerfile .
 
-FROM node:24-alpine AS base
+FROM node:25-alpine AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
@@ -23,7 +23,7 @@ RUN npm run build -w api
 FROM base AS prod-deps
 RUN --mount=type=cache,target=/root/.npm npm ci -w api --omit=dev --no-audit --no-fund
 
-FROM node:24-alpine AS runtime
+FROM node:25-alpine AS runtime
 ENV NODE_ENV=production \
     PORT=4000 \
     STORAGE_LOCAL_DIR=/data/uploads
