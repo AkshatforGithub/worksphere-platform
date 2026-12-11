@@ -52,6 +52,10 @@ const schema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   OUTBOX_POLL_MS: z.coerce.number().int().min(50).max(60_000).default(2_000),
   REMINDER_EVERY_MINUTES: z.coerce.number().int().min(1).max(1440).default(60),
+  // Run the background runtime inside the API process too (one instance on free hosting). Default: separate worker.
+  WORKER_IN_PROCESS: z.enum(["true", "false"]).default("false"),
+  // Port for the worker's GET /health (container health checks). 0: no health server.
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(0),
   // Agent workflows (AI extension). Empty: switched off.
   AI_AGENTS: z.string().default("triage"),
   AGENT_MAX_ACTIONS: z.coerce.number().int().min(1).max(20).default(8),
@@ -102,6 +106,7 @@ const schema = z.object({
   if (c.STORAGE_SIGNING_SECRET && c.STORAGE_SIGNING_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["STORAGE_SIGNING_SECRET"], message: "must be at least 32 characters" });
   if (c.EMAIL_DRIVER === "resend" && !c.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "is required when EMAIL_DRIVER=resend" });
   if (c.EMAIL_WEBHOOK_SECRET && !/^whsec_[A-Za-z0-9+/=]{16,}$/.test(c.EMAIL_WEBHOOK_SECRET)) ctx.addIssue({ code: "custom", path: ["EMAIL_WEBHOOK_SECRET"], message: "must look like whsec_<base64>" });
+  if (c.WORKER_IN_PROCESS === "true" && !c.REDIS_URL) ctx.addIssue({ code: "custom", path: ["WORKER_IN_PROCESS"], message: "needs REDIS_URL" });
   if (!c.ANALYTICS_URL) return;
   if (c.ANALYTICS_SERVICE_SECRET.length < 32) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must be at least 32 characters when ANALYTICS_URL is set" });
   else if (c.ANALYTICS_SERVICE_SECRET === c.JWT_SECRET) ctx.addIssue({ code: "custom", path: ["ANALYTICS_SERVICE_SECRET"], message: "must not be the same as JWT_SECRET" });

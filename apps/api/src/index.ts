@@ -5,6 +5,7 @@ import { createLogger } from "./lib/logger.js";
 import { createRedis } from "./lib/redis.js";
 import { createQueues } from "./jobs/queues.js";
 import { RealtimeHub } from "./realtime/hub.js";
+import { startWorkerHost } from "./jobs/host.js";
 
 const config = loadConfig();
 const logger = createLogger(config.LOG_LEVEL);
@@ -19,6 +20,10 @@ if (!redis) logger.warn("REDIS_URL is not set: background jobs and live updates 
 const shutdownSignal = new AbortController();
 const app = createApp({ db, config, logger, queues, hub, publisher: redis?.publisher, stopping: shutdownSignal.signal });
 
+// Optional: run the worker in this process (WORKER_IN_PROCESS=true), for hosting with a single instance.
+const worker = config.WORKER_IN_PROCESS === "true" ? await startWorkerHost({ db, pool, config, logger }) : null;
+if (worker) logger.info("background worker running in the API process");
+
 const server = app.listen(config.PORT, () => logger.info({ port: config.PORT, ai: config.AI_PROVIDER }, "api listening"));
 
 // Stop taking new connections, let in-flight requests finish, then close the pool.
@@ -27,9 +32,10 @@ function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   logger.info({ signal }, "shutting down");
-  const force = setTimeout(() => process.exit(1), 10_000).unref();
+  const force = setTimeout(() => process.exit(1), worker ? 25_000 : 10_000).unref();
   shutdownSignal.abort();
   server.close(async () => {
+    await worker?.close().catch(() => {});
     await queues?.close().catch(() => {});
     await hub?.close();
     await Promise.all([redis?.connection.quit(), redis?.publisher.quit()].map((p) => p?.catch(() => {})));

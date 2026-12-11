@@ -10,7 +10,7 @@
 import { EDITOR_ROLES, WORKSPACE_ROLES, type Role } from "./roles";
 
 /** Pages anyone can open, signed in or not. */
-export const PUBLIC_PATHS = ["/login", "/forbidden"] as const;
+export const PUBLIC_PATHS = ["/login", "/forbidden", "/api/health"] as const;
 
 type RouteRule = { prefix: string; roles: readonly Role[] };
 
