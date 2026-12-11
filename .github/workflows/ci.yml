@@ -87,7 +87,7 @@ jobs:
           --health-cmd "pg_isready -U worksphere" --health-interval 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: npm run reports:check
       - run: npm run analytics:check
 
@@ -110,7 +110,7 @@ jobs:
       - run: npm ci
       - name: npm audit (production dependencies, high and critical)
         run: npm audit --omit=dev --audit-level=high
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: pip-audit (analytics service)
         working-directory: services/analytics
         run: uv export --frozen --no-dev --no-emit-project --no-emit-local -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt --disable-pip
