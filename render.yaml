@@ -19,15 +19,15 @@
 # - The free Key Value keeps nothing on restart. Events not yet queued stay in
 #   Postgres and are queued again; jobs already queued but not yet run are lost.
 #
-# Region: Virginia, next to Vercel's default function region (iad1). Create the
-# Neon project in AWS us-east-1 to match.
+# Region: Ohio, the same AWS region as the Neon database (us-east-2), and close
+# to Vercel's default function region (iad1, Virginia).
 
 services:
   - type: web
     name: worksphere-api
     runtime: docker
     plan: free
-    region: virginia
+    region: ohio
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     dockerCommand: ./start-hosted.sh
@@ -118,7 +118,7 @@ services:
     name: worksphere-analytics
     runtime: docker
     plan: free
-    region: virginia
+    region: ohio
     dockerfilePath: ./services/analytics/Dockerfile
     dockerContext: .
     healthCheckPath: /health
@@ -147,7 +147,7 @@ services:
   - type: keyvalue
     name: worksphere-redis
     plan: free
-    region: virginia
+    region: ohio
     # Queue keys must never be evicted to free memory.
     maxmemoryPolicy: noeviction
     # No public access: only services in this workspace reach it.
