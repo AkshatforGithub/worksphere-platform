@@ -8,6 +8,7 @@
 | API base URL | https://worksphere-api-56wx.onrender.com/api/v1 |
 | API documentation (Swagger UI) | `/api/docs` on the API, OpenAPI JSON at `/api/v1/openapi.json` |
 | Analytics service | https://worksphere-analytics-u9cz.onrender.com (called only by the API) |
+| Demo video | `docs/demo/WorkSphere-demo.mp4` (1 min 52 s walkthrough of the live app) |
 | Repository | https://github.com/AkshatforGithub/worksphere-platform |
 | Demo password (all accounts) | `worksphere-demo-2026` |
 

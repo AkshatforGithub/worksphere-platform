@@ -7,6 +7,7 @@ Multi-tenant project management and workflow automation platform. Organizations 
 | Live app | https://worksphere-platform-ten.vercel.app |
 | API | https://worksphere-api-56wx.onrender.com/api/v1 (Swagger UI at `/api/docs`) |
 | Documentation | [docs/WorkSphere-Project-Documentation.md](docs/WorkSphere-Project-Documentation.md) ([PDF](docs/WorkSphere-Project-Documentation.pdf)) |
+| Demo video | [docs/demo/WorkSphere-demo.mp4](docs/demo/WorkSphere-demo.mp4) (1 min 52 s) |
 | API references | [docs/api/](docs/api): OpenAPI (API and analytics), Postman collection, agent tool schemas |
 
 Demo accounts (password `worksphere-demo-2026`): `admin@worksphere.test`, `owner@acme.test`, `pm@acme.test`, `member@acme.test`, `auditor@acme.test`, `owner@globex.test` (a second organization). The hosted API sleeps when idle, so the first request can take about a minute.
