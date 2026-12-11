@@ -142,6 +142,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name (registry names must be lowercase)
+        id: image
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - name: Build (and publish on main)
         uses: docker/build-push-action@v6
         with:
@@ -149,7 +152,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: ${{ github.ref == 'refs/heads/main' }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/worksphere-${{ matrix.image }}:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/worksphere-${{ matrix.image }}:latest
+            ghcr.io/${{ steps.image.outputs.owner }}/worksphere-${{ matrix.image }}:${{ github.sha }}
+            ghcr.io/${{ steps.image.outputs.owner }}/worksphere-${{ matrix.image }}:latest
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
