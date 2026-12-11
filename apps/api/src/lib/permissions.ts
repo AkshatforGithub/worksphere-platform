@@ -1,5 +1,12 @@
-/** Role-based permissions for workspace roles. Record-level checks live in the services. */
-export type WorkspaceRole = "org_owner" | "project_manager" | "member";
+/**
+ * Role-based permissions for workspace roles. Record-level checks live in the services.
+ *
+ * `auditor` is read-only: it can see projects, tasks, activity, analytics and the
+ * audit log, and change nothing. Besides the permissions below, a guard
+ * (middleware/read-only.ts) refuses every write request an auditor sends, so a
+ * route that forgets a permission check still can't be used to change data.
+ */
+export type WorkspaceRole = "org_owner" | "project_manager" | "member" | "auditor";
 export type Role = WorkspaceRole | "platform_admin";
 
 const PERMISSIONS = {
@@ -14,11 +21,13 @@ const PERMISSIONS = {
   "task:update_any": ["org_owner", "project_manager"],
   "task:delete": ["org_owner", "project_manager"],
   "comment:moderate": ["org_owner", "project_manager"],
-  "activity:export": ["org_owner", "project_manager"],
-  "analytics:view": ["org_owner", "project_manager", "member"],
+  "activity:export": ["org_owner", "project_manager", "auditor"],
+  "analytics:view": ["org_owner", "project_manager", "member", "auditor"],
   "analytics:workload": ["org_owner", "project_manager"],
   "agent:run": ["org_owner", "project_manager"],
   "jobs:manage": ["org_owner"],
+  "workflow:manage": ["org_owner", "project_manager"],
+  "audit:view": ["org_owner", "auditor"],
 } as const satisfies Record<string, readonly WorkspaceRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

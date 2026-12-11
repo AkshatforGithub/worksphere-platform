@@ -11,7 +11,7 @@ import { AppError } from "../../lib/errors.js";
 import type { Deps } from "../../types.js";
 import { hashToken } from "../integrations/tokens.js";
 
-type TokenRow = { id: string; org_id: string; user_id: string; scopes: string[]; role: "org_owner" | "project_manager" | "member"; name: string; email: string; org_name: string; stale: boolean };
+type TokenRow = { id: string; org_id: string; user_id: string; scopes: string[]; role: "org_owner" | "project_manager" | "member" | "auditor"; name: string; email: string; org_name: string; stale: boolean };
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -45,7 +45,9 @@ export function authenticateApiToken({ db }: Deps): RequestHandler {
     // Written at most once a minute per token, so busy clients don't turn every call into a write.
     if (row.stale) await db.execute(sql`update api_tokens set last_used_at = now() where id = ${row.id}`);
     req.auth = { id: row.user_id, name: row.name, email: row.email, role: row.role, orgId: row.org_id, orgName: row.org_name };
-    req.apiToken = { id: row.id, scopes: new Set(row.scopes as ToolScope[]) };
+    // An auditor (e.g. someone moved to that role after making the token) keeps read scopes only.
+    const scopes = (row.scopes as ToolScope[]).filter((s) => row.role !== "auditor" || s.endsWith(":read"));
+    req.apiToken = { id: row.id, scopes: new Set(scopes) };
     next();
   };
 }

@@ -48,14 +48,14 @@ describe("teams and organization", () => {
   });
 
   it("shows members and lets only the owner rename the organization", async () => {
-    expect((await as(app, "u_member").get("/api/v1/members")).body.data).toHaveLength(4);
+    expect((await as(app, "u_member").get("/api/v1/members")).body.data).toHaveLength(5);
     expect((await as(app, "u_pm").patch("/api/v1/organizations/current").send({ name: "Acme" })).status).toBe(403);
     expect((await as(app, "u_owner").patch("/api/v1/organizations/current").send({ name: "Acme Robotics Ltd" })).body.data.name).toBe("Acme Robotics Ltd");
   });
 
   it("gives platform admins the cross-tenant list and nobody else", async () => {
     const res = await as(app, "u_admin").get("/api/v1/organizations");
-    expect(res.body.data.map((o: { slug: string; members: number }) => [o.slug, o.members])).toEqual([["acme", 4], ["globex", 2]]);
+    expect(res.body.data.map((o: { slug: string; members: number }) => [o.slug, o.members])).toEqual([["acme", 5], ["globex", 2]]);
     expect((await as(app, "u_owner").get("/api/v1/organizations")).status).toBe(403);
   });
 });

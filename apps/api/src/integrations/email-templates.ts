@@ -32,7 +32,7 @@ export function notificationEmail(n: { title: string; body: string; orgName: str
 }
 
 export function invitationEmail(i: { orgName: string; inviterName: string; role: string; url: string; expiresOn: string }): RenderedEmail {
-  const role = i.role === "project_manager" ? "a project manager" : "a member";
+  const role = i.role === "project_manager" ? "a project manager" : i.role === "auditor" ? "an auditor (read-only)" : "a member";
   return {
     subject: `${i.inviterName} invited you to ${i.orgName} on WorkSphere`.slice(0, 200),
     ...layout({

@@ -178,7 +178,7 @@ describe("demo accounts", () => {
   it("lists the synthetic accounts and their shared password in demo mode only", async () => {
     const res = await request(makeApp()).get("/api/v1/auth/demo-accounts");
     expect(res.body.data[0]).toEqual({ email: "admin@worksphere.test", name: "Priya Admin", role: "platform_admin" });
-    expect(res.body.data).toHaveLength(7);
+    expect(res.body.data).toHaveLength(8);
     expect(res.body.meta.password).toBe(DEMO_PASSWORD);
     expect((await request(makeApp({ config: { DEMO_LOGIN: "false" } })).get("/api/v1/auth/demo-accounts")).status).toBe(404);
   });

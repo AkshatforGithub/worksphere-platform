@@ -62,7 +62,7 @@ export const memberships = pgTable(
   (t) => [
     primaryKey({ columns: [t.orgId, t.userId] }),
     index("memberships_user_idx").on(t.userId),
-    check("memberships_role_check", sql`${t.role} in ('org_owner', 'project_manager', 'member')`),
+    check("memberships_role_check", sql`${t.role} in ('org_owner', 'project_manager', 'member', 'auditor')`),
   ],
 );
 
@@ -81,7 +81,7 @@ export const invitations = pgTable(
   (t) => [
     // One pending invitation per email per organization.
     uniqueIndex("invitations_pending_email_unique").on(t.orgId, sql`lower(${t.email})`).where(sql`${t.status} = 'pending'`),
-    check("invitations_role_check", sql`${t.role} in ('project_manager', 'member')`),
+    check("invitations_role_check", sql`${t.role} in ('project_manager', 'member', 'auditor')`),
     check("invitations_status_check", sql`${t.status} in ('pending', 'revoked', 'accepted')`),
   ],
 );
@@ -699,5 +699,59 @@ export const toolInvocations = pgTable(
     check("tool_invocations_kind_check", sql`${t.kind} in ('read', 'write')`),
     check("tool_invocations_channel_check", sql`${t.channel} in ('assistant', 'mcp')`),
     check("tool_invocations_outcome_check", sql`${t.outcome} in ('ok', 'error')`),
+  ],
+);
+
+/**
+ * Workflow rules: "when <trigger> happens in this project and <conditions> hold,
+ * do <action>". Rules run in the background worker after the change is
+ * committed, as the person who created the rule, through the normal services.
+ * `conditions` and `action` are validated by zod (modules/workflows/schemas.ts)
+ * before they are stored; the checks here only guard the trigger and size.
+ */
+export const workflowRules = pgTable(
+  "workflow_rules",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    name: text("name").notNull(),
+    trigger: text("trigger").notNull(),
+    conditions: jsonb("conditions").$type<Record<string, unknown>>().notNull().default({}),
+    action: jsonb("action").$type<Record<string, unknown>>().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    // Bumped on every edit; clients send it back so two people can't overwrite each other.
+    version: integer("version").notNull().default(1),
+    createdBy: text("created_by").notNull().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.projectId, t.orgId], foreignColumns: [projects.id, projects.orgId], name: "workflow_rules_project_same_org_fk" }).onDelete("cascade"),
+    index("workflow_rules_project_idx").on(t.orgId, t.projectId, t.trigger).where(sql`${t.enabled}`),
+    check("workflow_rules_trigger_check", sql`${t.trigger} in ('task.created', 'task.status_changed', 'task.assigned', 'comment.added')`),
+    check("workflow_rules_name_check", sql`char_length(${t.name}) between 2 and 80`),
+  ],
+);
+
+/**
+ * One row per rule per event it handled. The unique key makes a retried job a
+ * no-op for rules that already ran, so a rule never acts twice on one event.
+ */
+export const workflowRuleRuns = pgTable(
+  "workflow_rule_runs",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    ruleId: text("rule_id").notNull().references(() => workflowRules.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    outcome: text("outcome").notNull(),
+    detail: text("detail").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("workflow_rule_runs_rule_event_unique").on(t.ruleId, t.eventId),
+    index("workflow_rule_runs_rule_created_idx").on(t.ruleId, t.createdAt),
+    check("workflow_rule_runs_outcome_check", sql`${t.outcome} in ('applied', 'skipped', 'failed')`),
   ],
 );

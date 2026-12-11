@@ -19,7 +19,7 @@ export async function listInvitations(ctx: Ctx) {
 }
 
 /** Records an invitation. Emails are sent from Assessment 08. */
-export async function inviteMember(ctx: Ctx, input: { email: string; role: "project_manager" | "member" }) {
+export async function inviteMember(ctx: Ctx, input: { email: string; role: "project_manager" | "member" | "auditor" }) {
   assertCanInvite(ctx);
   if (await repo.isAlreadyMember(ctx.db, ctx.user.orgId, input.email)) {
     throw conflict(`${input.email} is already a member.`, { email: "Already a member of this organization" });

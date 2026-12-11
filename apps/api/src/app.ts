@@ -3,6 +3,7 @@ import express, { Router, type Express } from "express";
 import helmet from "helmet";
 import { MemoryRateLimiter } from "./lib/rate-limit.js";
 import { authenticate } from "./middleware/auth.js";
+import { readOnlyGuard } from "./middleware/read-only.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requestId } from "./middleware/request-id.js";
 import { requestLog } from "./middleware/request-log.js";
@@ -31,6 +32,8 @@ import { calendarRoutes } from "./modules/calendar/routes.js";
 import { integrationRoutes } from "./modules/integrations/routes.js";
 import { mcpRoutes } from "./modules/mcp/server.js";
 import { webhookRoutes } from "./modules/webhooks/routes.js";
+import { auditRoutes } from "./modules/audit/routes.js";
+import { workflowRoutes } from "./modules/workflows/routes.js";
 
 export function createApp(deps: Deps): Express {
   const app = express();
@@ -64,7 +67,8 @@ export function createApp(deps: Deps): Express {
   v1.use(calendarRoutes(deps));
   v1.use(mcpRoutes(deps));
   v1.use(authenticate(deps));
-  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, attachmentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes, eventRoutes, notificationRoutes, jobRoutes, agentRoutes, integrationRoutes]) {
+  v1.use(readOnlyGuard());
+  for (const routes of [meRoutes, organizationRoutes, invitationRoutes, teamRoutes, projectRoutes, milestoneRoutes, taskRoutes, commentRoutes, attachmentRoutes, activityRoutes, overviewRoutes, assistantRoutes, exportRoutes, analyticsRoutes, eventRoutes, notificationRoutes, jobRoutes, agentRoutes, integrationRoutes, workflowRoutes, auditRoutes]) {
     v1.use(routes(deps));
   }
   app.use("/api/v1", v1);

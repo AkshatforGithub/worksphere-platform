@@ -17,7 +17,7 @@ export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const claims = z.object({
   sub: z.string().min(1),
   sid: z.string().min(1),
-  role: z.enum(["platform_admin", "org_owner", "project_manager", "member"]),
+  role: z.enum(["platform_admin", "org_owner", "project_manager", "member", "auditor"]),
   orgId: z.string().min(1).nullable(),
 });
 export type AccessClaims = z.infer<typeof claims>;

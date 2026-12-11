@@ -11,6 +11,7 @@ import { newId } from "../../lib/ids.js";
 import { publish, userChannel } from "../../realtime/hub.js";
 import { jobId, type Queues } from "../queues.js";
 import { queueInvitationEmail, queueNotificationEmails, type MailLinks } from "./email.js";
+import { runWorkflowRules } from "../../modules/workflows/engine.js";
 
 type EventRow = {
   id: string;
@@ -115,7 +116,9 @@ export async function processEvent(deps: { db: Db; publisher: Redis; queues: Pic
           event.org_id,
           drafts.map((n) => ({ ...n, projectId: event.project_id, taskId: event.task_id, dedupeKey: `${event.id}:${n.userId}` })),
         );
-  for (const userId of created) {
+  // Workflow rules run after the built-in notifications; each rule records that it ran, so a retry skips it.
+  const workflow = await runWorkflowRules(deps.db, event);
+  for (const userId of new Set([...created, ...workflow.notified])) {
     await publish(deps.publisher, userChannel(userId), { type: "notification", eventId, unread: await unreadCount(deps.db, userId) }).catch(() => undefined);
   }
   if (event.project_id && REINDEX_TYPES.has(event.type)) {
@@ -126,5 +129,5 @@ export async function processEvent(deps: { db: Db; publisher: Redis; queues: Pic
       { jobId: jobId("reindex", event.project_id), delay: REINDEX_DELAY_MS, removeOnComplete: true, removeOnFail: true },
     );
   }
-  return { notified: created.length, ...(deps.mail ? { emailed } : {}) };
+  return { notified: created.length, rulesApplied: workflow.applied, ...(deps.mail ? { emailed } : {}) };
 }

@@ -43,3 +43,12 @@ export async function isMember(db: Tx, orgId: string, userId: string): Promise<b
     .where(sql`${memberships.orgId} = ${orgId} and ${memberships.userId} = ${userId}`);
   return row.n > 0;
 }
+
+/** Members who can hold tasks: everyone except auditors, who are read-only. */
+export async function isAssignable(db: Tx, orgId: string, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(memberships)
+    .where(sql`${memberships.orgId} = ${orgId} and ${memberships.userId} = ${userId} and ${memberships.role} <> 'auditor'`);
+  return row.n > 0;
+}

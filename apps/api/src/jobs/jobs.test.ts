@@ -85,8 +85,8 @@ describe("outbox and notifications", () => {
     const second = await processEvent(deps, eventId);
     await Promise.all([processEvent(deps, eventId), processEvent(deps, eventId), processEvent(deps, eventId)]);
 
-    expect(first).toEqual({ notified: 1 });
-    expect(second).toEqual({ notified: 0 });
+    expect(first).toEqual({ notified: 1, rulesApplied: 0 });
+    expect(second).toEqual({ notified: 0, rulesApplied: 0 });
     expect(await notificationsFor("u_member")).toHaveLength(1);
   });
 

@@ -9,7 +9,7 @@ import type { Ctx } from "../../types.js";
 import { auditFor } from "../../lib/audit.js";
 import { removeTaskKnowledge } from "../../ai/knowledge.js";
 import { recordActivity } from "../activity/repository.js";
-import { isMember } from "../organizations/repository.js";
+import { isAssignable } from "../organizations/repository.js";
 import { getProject } from "../projects/service.js";
 import { takeTaskNumber } from "../projects/repository.js";
 import * as repo from "./repository.js";
@@ -20,7 +20,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** Assignees, milestones and parents must belong to the same organization and project. */
 async function checkReferences(ctx: Ctx, projectId: string, refs: { assigneeId?: string | null; milestoneId?: string | null; parentId?: string | null }) {
   const errors: Record<string, string> = {};
-  if (refs.assigneeId && !(await isMember(ctx.db, ctx.user.orgId, refs.assigneeId))) errors.assigneeId = "Not a member of this organization";
+  if (refs.assigneeId && !(await isAssignable(ctx.db, ctx.user.orgId, refs.assigneeId))) errors.assigneeId = "Not a member who can be assigned tasks";
   if (refs.milestoneId) {
     const [m] = await ctx.db
       .select({ id: milestones.id })
@@ -77,7 +77,11 @@ export async function createTask(ctx: Ctx, projectId: string, input: z.infer<typ
   return getTask(ctx, id);
 }
 
-export async function updateTask(ctx: Ctx, id: string, input: z.infer<typeof updateTaskBody>) {
+/**
+ * `via` marks a change made on someone's behalf by automation (a workflow rule);
+ * it is stored on the activity event so rules never react to their own changes.
+ */
+export async function updateTask(ctx: Ctx, id: string, input: z.infer<typeof updateTaskBody>, via?: { workflowRuleId: string }) {
   const current = await repo.findTaskRow(ctx.db, ctx.user.orgId, id);
   if (!current) throw notFound("Task");
 
@@ -96,7 +100,7 @@ export async function updateTask(ctx: Ctx, id: string, input: z.infer<typeof upd
       throw new AppError("CONFLICT", "Someone else changed this task. Reload it and try again.", { version: `Current version is ${current.version}` });
     }
     const from = Object.fromEntries(Object.keys(changes).map((k) => [k, current[k as keyof typeof current]]));
-    await recordActivity(tx, ctx, { projectId: current.projectId, taskId: id, type: "task.updated", data: { from, to: changes } });
+    await recordActivity(tx, ctx, { projectId: current.projectId, taskId: id, type: "task.updated", data: { from, to: changes, ...(via ? { via } : {}) } });
   });
   return getTask(ctx, id);
 }

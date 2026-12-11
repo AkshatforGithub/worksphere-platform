@@ -112,8 +112,10 @@ export async function gather(deps: AgentDeps, run: RunRow, today: string): Promi
       left join users u on u.id = t.assignee_id
      where t.org_id = ${run.org_id} and t.project_id = ${run.project_id} and t.status <> 'done' and t.due_date < ${today}::date
      order by t.due_date, t.number limit 25`);
+  // Auditors are read-only and can't take tasks, so they are never candidates.
   const { rows: members } = await deps.db.execute<{ id: string; name: string; role: string }>(sql`
-    select u.id, u.name, m.role from memberships m join users u on u.id = m.user_id where m.org_id = ${run.org_id} order by u.name`);
+    select u.id, u.name, m.role from memberships m join users u on u.id = m.user_id
+     where m.org_id = ${run.org_id} and m.role <> 'auditor' order by u.name`);
 
   let workload: Facts["workload"] = [];
   let workloadSource: Facts["workloadSource"] = "database";
@@ -137,7 +139,7 @@ export async function gather(deps: AgentDeps, run: RunRow, today: string): Promi
       select m.user_id, u.name, count(t.id)::int as open, count(t.id) filter (where t.due_date < ${today}::date)::int as overdue
         from memberships m join users u on u.id = m.user_id
         left join tasks t on t.assignee_id = m.user_id and t.org_id = m.org_id and t.status <> 'done'
-       where m.org_id = ${run.org_id} group by m.user_id, u.name`);
+       where m.org_id = ${run.org_id} and m.role <> 'auditor' group by m.user_id, u.name`);
     workload = rows.map((r) => ({ userId: r.user_id, name: r.name, open: r.open, overdue: r.overdue }));
   }
   return {

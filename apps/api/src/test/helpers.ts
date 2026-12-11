@@ -47,6 +47,7 @@ const ROLES = {
   u_pm: ["project_manager", "org_acme"],
   u_member: ["member", "org_acme"],
   u_ravi: ["member", "org_acme"],
+  u_auditor: ["auditor", "org_acme"],
   u_gowner: ["org_owner", "org_globex"],
   u_gmember: ["member", "org_globex"],
 } as const;

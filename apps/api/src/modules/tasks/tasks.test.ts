@@ -24,7 +24,7 @@ describe("tasks", () => {
   it("checks references stay inside the organization and project (invalid input)", async () => {
     const res = await as(app, "u_pm").post("/api/v1/projects/p_platform/tasks").send({ title: "Bad refs", assigneeId: "u_gmember", milestoneId: "ms_design", parentId: "t10" });
     expect(res.status).toBe(400);
-    expect(res.body.error.details).toEqual({ assigneeId: "Not a member of this organization", milestoneId: "Not a milestone of this project", parentId: "Not a task in this project" });
+    expect(res.body.error.details).toEqual({ assigneeId: "Not a member who can be assigned tasks", milestoneId: "Not a milestone of this project", parentId: "Not a task in this project" });
   });
 
   it("supports one level of subtasks", async () => {
@@ -74,7 +74,7 @@ describe("tasks", () => {
 
   it("serves dashboard numbers for the caller", async () => {
     const res = await as(app, "u_member").get("/api/v1/overview");
-    expect(res.body.data).toMatchObject({ projects: 3, members: 4, myOpenTasks: 3 });
+    expect(res.body.data).toMatchObject({ projects: 3, members: 5, myOpenTasks: 3 });
   });
 });
 
