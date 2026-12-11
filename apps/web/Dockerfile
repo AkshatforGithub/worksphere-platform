@@ -3,7 +3,7 @@
 # Build from the repository root: docker build -f apps/web/Dockerfile .
 # No secrets at build time: JWT_SECRET and API_URL are read when the server runs.
 
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci -w web --no-audit --no-fund
 COPY apps/web apps/web
 RUN npm run build -w web
 
-FROM node:24-alpine AS runtime
+FROM node:25-alpine AS runtime
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
