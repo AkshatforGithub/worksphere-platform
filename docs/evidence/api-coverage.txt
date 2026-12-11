@@ -1,0 +1,18 @@
+
+ RUN  v5.1.2 /home/akshat/Documents/Worksphere/apps/api
+      Coverage enabled with v8
+
+
+ Test Files  26 passed (26)
+      Tests  282 passed (282)
+   Start at  21:11:26
+   Duration  56.33s (tests 62%, import 36%, transform 2%, worker 1%)
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+
+=============================== Coverage summary ===============================
+Statements   : 86.65% ( 3209/3703 )
+Branches     : 78.12% ( 1521/1947 )
+Functions    : 85.85% ( 850/990 )
+Lines        : 89.64% ( 2761/3080 )
+================================================================================

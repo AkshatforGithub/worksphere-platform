@@ -1,0 +1,28 @@
+# Optional, manual: asks the real model provider a few questions to catch provider
+# or prompt regressions that the deterministic CI eval can't see. Never runs on
+# pull requests, so the key is never exposed to untrusted code.
+name: AI live smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Sign in and ask the assistant
+        env:
+          API: ${{ vars.PRODUCTION_API_URL }}
+          PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+        run: |
+          token=$(curl -fsS "$API/api/v1/auth/login" -H 'content-type: application/json' \
+            -d "{\"email\":\"pm@acme.test\",\"password\":\"$PASSWORD\"}" | jq -r '.data.accessToken // .data.tokens.accessToken')
+          out=$(curl -fsS -N -X POST "$API/api/v1/projects/p_platform/assistant/answers" \
+            -H "authorization: Bearer $token" -H 'content-type: application/json' \
+            -d '{"messages":[{"role":"user","content":"Which tasks are overdue?"}]}')
+          echo "$out" | jq -c 'select(.type=="meta" or .type=="done") | {type, provider, model, promptVersion, citations, unknownKeys}'
+          echo "$out" | jq -e 'select(.type=="done") | (.unknownKeys | length) == 0' > /dev/null

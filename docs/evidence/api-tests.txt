@@ -1,0 +1,13 @@
+
+> api@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /home/akshat/Documents/Worksphere/apps/api
+
+
+ Test Files  26 passed (26)
+      Tests  280 passed | 2 skipped (282)
+   Start at  21:09:09
+   Duration  53.16s (tests 62%, import 37%, transform 2%)
+

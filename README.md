@@ -1,44 +1,54 @@
 # WorkSphere
 
-Multi-tenant project management and workflow automation platform. Organizations plan projects, assign work, collaborate, automate workflows and track delivery, and each organization sees only its own data.
+Multi-tenant project management and workflow automation platform. Organizations plan projects, assign work, collaborate, automate workflows and track delivery, and each organization sees only its own data. The **WorkSphere Assistant** answers project questions with cited sources, proposes changes a person confirms, explains analytics in a risk briefing and runs a triage agent for overdue work.
 
-Live: https://worksphere-platform-ten.vercel.app
+| | |
+|---|---|
+| Live app | https://worksphere-platform-ten.vercel.app |
+| API | https://worksphere-api-56wx.onrender.com/api/v1 (Swagger UI at `/api/docs`) |
+| Documentation | [docs/WorkSphere-Project-Documentation.md](docs/WorkSphere-Project-Documentation.md) ([PDF](docs/WorkSphere-Project-Documentation.pdf)) |
+| API references | [docs/api/](docs/api): OpenAPI (API and analytics), Postman collection, agent tool schemas |
 
-## Assessments
-
-### 01 Frontend architecture
-
-A responsive Next.js 16 App Router application in [`apps/web`](apps/web), written in TypeScript with Tailwind CSS, TanStack Query, and react-hook-form with zod.
-
-- Separate layouts for the four roles: platform admin, organization owner, project manager and member. Navigation is built on the server from the user's role.
-- Protected pages are checked in three layers: the proxy, the page, and the server data layer. Every query is filtered by organization, and another organization's project returns 404.
-- Reusable, accessible forms validated in the browser and again on the server, with field errors and safe failure messages.
-- Loading, empty and error states, a skip link, visible focus, a light/dark theme and a phone layout.
-- 86 automated tests cover the success path, invalid input, authorization and failure cases. A 26-step browser walkthrough passes on the live deployment.
-
-Sign-in is a password-less demo and data comes from an in-memory store with sample records. Both are stand-ins until Assessments 02 to 04 add the API, database and real authentication.
-
-Write-up: [docs/assessments/A01-frontend-architecture.md](docs/assessments/A01-frontend-architecture.md)
-Report and evidence: [docs/assessments/A01/](docs/assessments/A01)
-
-## Quick start
-
-Requires Node.js 24 or later.
-
-```bash
-npm install
-cp apps/web/.env.example apps/web/.env.local   # set SESSION_SECRET
-npm run dev                                     # http://localhost:3000
-```
-
-Run the checks with `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`.
-
-Demo accounts: `admin@worksphere.test`, `owner@acme.test`, `pm@acme.test`, `member@acme.test`, and `owner@globex.test` (a second organization).
+Demo accounts (password `worksphere-demo-2026`): `admin@worksphere.test`, `owner@acme.test`, `pm@acme.test`, `member@acme.test`, `auditor@acme.test`, `owner@globex.test` (a second organization). The hosted API sleeps when idle, so the first request can take about a minute.
 
 ## Repository layout
 
 ```
-apps/web/          Next.js frontend (Assessment 01)
-docs/assessments/  write-up, report and evidence for each assessment
-archives/          chosen design: Terminal theme preview (themes/) and orbit logo files (branding/)
+apps/web                     Next.js 16 frontend (App Router, TypeScript, Tailwind, TanStack Query)
+apps/api                     Express 5 API and worker (Drizzle, PostgreSQL + pgvector, BullMQ, assistant, agents, MCP)
+services/analytics           FastAPI analytics service and AI risk briefing (Python 3.12, uv)
+packages/worksphere-reports  Python reports CLI and knowledge pipeline
+deploy/                      database roles (Docker and Neon), R2 CORS
+docs/                        project documentation, screenshots, API references, test evidence
+.github/                     CI/CD workflows, PR and issue templates, CODEOWNERS, Dependabot
 ```
+
+## Run locally
+
+Requires Node.js 24+, Docker with Compose, Python 3.12 and uv.
+
+```bash
+npm install
+npm run db:up                                  # Postgres+pgvector, Redis, S3-compatible store, Mailpit
+cp apps/api/.env.example apps/api/.env         # then fill in the secrets
+cp apps/web/.env.example apps/web/.env.local
+cp services/analytics/.env.example services/analytics/.env
+npm run db:migrate && npm run db:seed
+npm run ai:reindex -w api
+npm run dev:api & npm run dev:worker & npm run dev:analytics & npm run dev
+```
+
+Or run everything in containers: `cp .env.example .env && docker compose up -d --build`, then seed with `docker compose run --rm migrate node dist/db/seed.js` (web on http://localhost:3100).
+
+## Checks
+
+```bash
+npm run lint && npm run typecheck && npm test        # web + API
+npm run ai:eval -w api                               # AI evaluation (golden dataset)
+npm run reports:check && npm run analytics:check     # Python
+E2E_BASE_URL=http://localhost:3100 npm run e2e -w web # Playwright
+```
+
+## Deploy
+
+`render.yaml` creates the API (with the worker inside), the analytics service and Redis on Render; PostgreSQL runs on Neon (`deploy/neon/roles.sql`); Vercel builds the web app from `main`. See section A14 of the documentation.

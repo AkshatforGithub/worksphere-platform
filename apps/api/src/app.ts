@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { buildOpenApi, SWAGGER_HTML } from "./docs/openapi.js";
 import express, { Router, type Express } from "express";
 import helmet from "helmet";
 import { MemoryRateLimiter } from "./lib/rate-limit.js";
@@ -59,6 +60,14 @@ export function createApp(deps: Deps): Express {
     } catch {
       res.status(503).json({ status: "not_ready" });
     }
+  });
+
+  // API description (OpenAPI 3.1) and a Swagger UI page for it.
+  const spec = buildOpenApi(deps.config.PUBLIC_API_URL);
+  app.get("/api/v1/openapi.json", (_req, res) => void res.json(spec));
+  app.get("/api/docs", (_req, res) => {
+    res.set("content-security-policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data:; connect-src 'self'");
+    res.type("html").send(SWAGGER_HTML);
   });
 
   const v1 = Router();

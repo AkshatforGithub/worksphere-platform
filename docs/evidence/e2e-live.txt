@@ -1,0 +1,13 @@
+
+Running 7 tests using 3 workers
+
+  ✓  1 [desktop] › e2e/core-flows.spec.ts:5:3 › core flows › signed-out visitors are sent to the login page (989ms)
+  ✓  3 [desktop] › e2e/responsive.spec.ts:4:1 › the board works on a phone-sized screen (4.9s)
+  ✓  2 [mobile] › e2e/responsive.spec.ts:4:1 › the board works on a phone-sized screen (5.3s)
+  ✓  4 [desktop] › e2e/core-flows.spec.ts:10:3 › core flows › a project manager opens the board and a task (6.0s)
+  ✓  5 [desktop] › e2e/core-flows.spec.ts:19:3 › core flows › the assistant answers with cited tasks (8.3s)
+  ✓  6 [desktop] › e2e/core-flows.spec.ts:28:3 › core flows › an auditor can read the audit log but gets no assistant (5.9s)
+  ✓  7 [desktop] › e2e/core-flows.spec.ts:37:3 › core flows › another organization's project is not found (4.8s)
+
+  7 passed (26.7s)
+exit 0

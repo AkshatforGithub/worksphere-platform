@@ -1,0 +1,13 @@
+
+> api@0.1.0 ai:eval
+> vitest run src/ai/evals
+
+
+ RUN  v5.1.2 /home/akshat/Documents/Worksphere/apps/api
+
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  21:11:02
+   Duration  1.75s (import 56%, tests 35%, transform 9%)
+

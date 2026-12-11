@@ -1,0 +1,11 @@
+
+> worksphere@0.1.0 reports:check
+> cd packages/worksphere-reports && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+
+Uninstalled 1 package in 1ms
+Installed 1 package in 4ms
+All checks passed!
+19 files already formatted
+Success: no issues found in 13 source files
+............................                                             [100%]
+28 passed in 0.96s

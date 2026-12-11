@@ -1,0 +1,2752 @@
+{
+  "info": {
+    "name": "WorkSphere API",
+    "description": "The business API of WorkSphere: organizations, projects, tasks, collaboration, workflow rules, notifications, audit, analytics (proxied to the FastAPI service) and the WorkSphere Assistant.\n\n**Versioning:** every route lives under `/api/v1`; breaking changes get a new prefix.\n\n**Authentication:** `Authorization: Bearer <access token>` from `POST /auth/login` (HS256 JWT, 15 minutes, checked against the session on every request). MCP clients use personal access tokens with scopes.\n\n**Tenancy:** every resource belongs to one organization; another organization's resource answers 404, never 403.\n\n**Errors:** always `{ error: { code, message, details?, requestId } }`. Every response carries `X-Request-Id` (send your own to correlate).\n\n**Pagination:** `page` (from 1) and `pageSize`; responses carry `meta: { page, pageSize, total, totalPages }`.\n\n**Concurrency:** tasks carry a `version`; send it back on update, a stale one gets 409.\n\n**Rate limits:** sign-in, refresh, the assistant, briefings and MCP are limited per user; 429 responses carry `Retry-After`.\n\n**Webhooks:** `POST /webhooks/email` verifies the provider's HMAC signature and deduplicates by message id.\n\n**Agent tools:** machine-readable schemas in `docs/api/agent-tools.json`; write tools only ever create proposals that a person confirms.\n\nRun **Auth → Sign in** first: it stores the access token in the {{token}} variable used by every other request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api/v1"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Sign in with email and password",
+          "request": {
+            "method": "POST",
+            "description": "Sign in with email and password; returns an access token (15 min) and a rotating refresh token\n\nNo authentication.\n\nRate limited per user (minute and day windows); 429 with Retry-After when exceeded.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm@acme.test\",\n  \"password\": \"worksphere-demo-2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "const t = body.data && (body.data.accessToken || (body.data.tokens && body.data.tokens.accessToken));",
+                  "if (t) pm.collectionVariables.set('token', t);",
+                  "pm.test('signed in', () => pm.expect(pm.response.code).to.eql(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Exchange a refresh token for a new pair",
+          "request": {
+            "method": "POST",
+            "description": "Exchange a refresh token for a new pair. Reuse after the 20 s grace window revokes the session\n\nNo authentication.\n\nRate limited per user (minute and day windows); 429 with Retry-After when exceeded.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Demo accounts shown on the login page ",
+          "request": {
+            "method": "GET",
+            "description": "Demo accounts shown on the login page (only when DEMO_LOGIN=true)\n\nNo authentication.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/demo-accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "demo-accounts"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "The signed-in user, organization, role and enabled features",
+          "request": {
+            "method": "GET",
+            "description": "The signed-in user, organization, role and enabled features\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "End this session",
+          "request": {
+            "method": "POST",
+            "description": "End this session\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "End every session of this user",
+          "request": {
+            "method": "POST",
+            "description": "End every session of this user\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout-all"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Active sessions of this user",
+          "request": {
+            "method": "GET",
+            "description": "Active sessions of this user\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "sessions"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Revoke one session",
+          "request": {
+            "method": "DELETE",
+            "description": "Revoke one session\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/sessions/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "sessions",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organizations",
+      "item": [
+        {
+          "name": "All organizations ",
+          "request": {
+            "method": "GET",
+            "description": "All organizations (platform administrators only)\n\nRoles: platform_admin.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/organizations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "organizations"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "The caller's organization",
+          "request": {
+            "method": "GET",
+            "description": "The caller's organization\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/organizations/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "organizations",
+                "current"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Rename the organization",
+          "request": {
+            "method": "PATCH",
+            "description": "Rename the organization\n\nRoles: org_owner.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/organizations/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "organizations",
+                "current"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Members of the organization with their roles",
+          "request": {
+            "method": "GET",
+            "description": "Members of the organization with their roles\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "members"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Teams",
+      "item": [
+        {
+          "name": "Teams in the organization",
+          "request": {
+            "method": "GET",
+            "description": "Teams in the organization\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Create a team",
+          "request": {
+            "method": "POST",
+            "description": "Create a team\n\nRoles: org_owner.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teams",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "A team and its members",
+          "request": {
+            "method": "GET",
+            "description": "A team and its members\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Rename a team",
+          "request": {
+            "method": "PATCH",
+            "description": "Rename a team\n\nRoles: org_owner.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/teams/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a team",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a team\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Add a member to a team ",
+          "request": {
+            "method": "PUT",
+            "description": "Add a member to a team (idempotent)\n\nRoles: org_owner.\n\nIdempotency: PUT: adding twice is a no-op.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams/:id/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams",
+                ":id",
+                "members",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                },
+                {
+                  "key": "userId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Remove a member from a team",
+          "request": {
+            "method": "DELETE",
+            "description": "Remove a member from a team\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/teams/:id/members/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "teams",
+                ":id",
+                "members",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                },
+                {
+                  "key": "userId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invitations",
+      "item": [
+        {
+          "name": "Pending invitations",
+          "request": {
+            "method": "GET",
+            "description": "Pending invitations\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "invitations"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Invite someone by email with a role",
+          "request": {
+            "method": "POST",
+            "description": "Invite someone by email with a role; the link expires\n\nRoles: org_owner.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "invitations"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"\",\n  \"role\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Revoke an invitation",
+          "request": {
+            "method": "DELETE",
+            "description": "Revoke an invitation\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/invitations/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "invitations",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "item": [
+        {
+          "name": "Projects of the organization",
+          "request": {
+            "method": "GET",
+            "description": "Projects of the organization\n\nRoles: any signed-in member of the organization.\n\nPaginated with `page` and `pageSize`; the response carries `meta.total` and `meta.totalPages`.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "includeArchived",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create a project",
+          "request": {
+            "method": "POST",
+            "description": "Create a project\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"key\": \"\",\n  \"description\": \"\",\n  \"dueDate\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "A project",
+          "request": {
+            "method": "GET",
+            "description": "A project. Another organization's project answers 404, never 403\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Update a project",
+          "request": {
+            "method": "PATCH",
+            "description": "Update a project\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"description\": \"\",\n  \"status\": \"\",\n  \"dueDate\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Archive a project",
+          "request": {
+            "method": "DELETE",
+            "description": "Archive a project\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Milestones",
+      "item": [
+        {
+          "name": "Milestones with progress",
+          "request": {
+            "method": "GET",
+            "description": "Milestones with progress\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/milestones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "milestones"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Create a milestone",
+          "request": {
+            "method": "POST",
+            "description": "Create a milestone\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/milestones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "milestones"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"dueDate\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update a milestone",
+          "request": {
+            "method": "PATCH",
+            "description": "Update a milestone\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/milestones/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "milestones",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"dueDate\": \"\",\n  \"status\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a milestone",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a milestone\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/milestones/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "milestones",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tasks",
+      "item": [
+        {
+          "name": "Tasks of a project with filters, search and sorting",
+          "request": {
+            "method": "GET",
+            "description": "Tasks of a project with filters, search and sorting\n\nRoles: any signed-in member of the organization.\n\nPaginated with `page` and `pageSize`; the response carries `meta.total` and `meta.totalPages`.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "tasks"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "priority",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "assignee",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "overdue",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "parentId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "topLevel",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create a task or subtask",
+          "request": {
+            "method": "POST",
+            "description": "Create a task or subtask\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "tasks"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Write the release notes\",\n  \"priority\": \"high\",\n  \"assigneeId\": \"u_member\",\n  \"dueDate\": \"2027-01-10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Tasks across projects ",
+          "request": {
+            "method": "GET",
+            "description": "Tasks across projects (My tasks: assignee=me)\n\nRoles: any signed-in member of the organization.\n\nPaginated with `page` and `pageSize`; the response carries `meta.total` and `meta.totalPages`.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "priority",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "assignee",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "overdue",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "parentId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "topLevel",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "A task with subtasks",
+          "request": {
+            "method": "GET",
+            "description": "A task with subtasks\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Update a task",
+          "request": {
+            "method": "PATCH",
+            "description": "Update a task. Send the `version` you read; a stale version gets 409 CONFLICT (optimistic concurrency)\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"review\",\n  \"version\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a task and its subtasks",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a task and its subtasks\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comments",
+      "item": [
+        {
+          "name": "Comments on a task",
+          "request": {
+            "method": "GET",
+            "description": "Comments on a task\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:taskId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":taskId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "taskId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Add a comment",
+          "request": {
+            "method": "POST",
+            "description": "Add a comment\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:taskId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":taskId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "taskId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit your comment",
+          "request": {
+            "method": "PATCH",
+            "description": "Edit your comment\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/comments/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "comments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a comment ",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a comment (soft delete)\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/comments/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "comments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attachments",
+      "item": [
+        {
+          "name": "Files on a task",
+          "request": {
+            "method": "GET",
+            "description": "Files on a task\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:taskId/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":taskId",
+                "attachments"
+              ],
+              "variable": [
+                {
+                  "key": "taskId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Start an upload: returns a presigned PUT URL valid for STORAGE_URL_TTL_SECONDS",
+          "request": {
+            "method": "POST",
+            "description": "Start an upload: returns a presigned PUT URL valid for STORAGE_URL_TTL_SECONDS\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/tasks/:taskId/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "tasks",
+                ":taskId",
+                "attachments"
+              ],
+              "variable": [
+                {
+                  "key": "taskId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"\",\n  \"contentType\": \"\",\n  \"sizeBytes\": \"\",\n  \"sha256\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Finish an upload",
+          "request": {
+            "method": "POST",
+            "description": "Finish an upload; the server verifies size and SHA-256 checksum before the file becomes available\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attachments/:id/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attachments",
+                ":id",
+                "complete"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "A short-lived presigned download link",
+          "request": {
+            "method": "GET",
+            "description": "A short-lived presigned download link\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attachments/:id/download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attachments",
+                ":id",
+                "download"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Delete a file",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a file\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attachments/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attachments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Activity",
+      "item": [
+        {
+          "name": "Activity timeline ",
+          "request": {
+            "method": "GET",
+            "description": "Activity timeline (task, comment and project events)\n\nRoles: any signed-in member of the organization.\n\nPaginated with `page` and `pageSize`; the response carries `meta.total` and `meta.totalPages`.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/activity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "activity"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "projectId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "taskId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Audit",
+      "item": [
+        {
+          "name": "Append-only audit log of important changes",
+          "request": {
+            "method": "GET",
+            "description": "Append-only audit log of important changes\n\nRoles: org_owner, auditor.\n\nPaginated with `page` and `pageSize`; the response carries `meta.total` and `meta.totalPages`.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit-events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit-events"
+              ],
+              "variable": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "action",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "entityType",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "actorId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Overview",
+      "item": [
+        {
+          "name": "Dashboard figures for the caller",
+          "request": {
+            "method": "GET",
+            "description": "Dashboard figures for the caller\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "overview"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "The caller's inbox",
+          "request": {
+            "method": "GET",
+            "description": "The caller's inbox\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Unread count",
+          "request": {
+            "method": "GET",
+            "description": "Unread count\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Mark notifications read",
+          "request": {
+            "method": "POST",
+            "description": "Mark notifications read\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "read"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Realtime",
+      "item": [
+        {
+          "name": "Server-Sent Events stream of live hints ",
+          "request": {
+            "method": "GET",
+            "description": "Server-Sent Events stream of live hints (ids only). Heartbeat every 25 s\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "events"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Exports",
+      "item": [
+        {
+          "name": "Activity export as NDJSON ",
+          "request": {
+            "method": "GET",
+            "description": "Activity export as NDJSON (the contract the Python reports package reads)\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/exports/activity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "exports",
+                "activity"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Workflow rules",
+      "item": [
+        {
+          "name": "Rules of a project",
+          "request": {
+            "method": "GET",
+            "description": "Rules of a project\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/workflow-rules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "workflow-rules"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Create a rule ",
+          "request": {
+            "method": "POST",
+            "description": "Create a rule (max 25 per project)\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/workflow-rules",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "workflow-rules"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"trigger\": \"\",\n  \"conditions\": \"\",\n  \"action\": \"\",\n  \"enabled\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "A rule",
+          "request": {
+            "method": "GET",
+            "description": "A rule\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/workflow-rules/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflow-rules",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Update, pause or resume a rule",
+          "request": {
+            "method": "PATCH",
+            "description": "Update, pause or resume a rule\n\nRoles: org_owner, project_manager.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/workflow-rules/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflow-rules",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": \"\",\n  \"name\": \"\",\n  \"trigger\": \"\",\n  \"conditions\": \"\",\n  \"action\": \"\",\n  \"enabled\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a rule",
+          "request": {
+            "method": "DELETE",
+            "description": "Delete a rule\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/workflow-rules/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflow-rules",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Run log: one row per ",
+          "request": {
+            "method": "GET",
+            "description": "Run log: one row per (rule, event), so retries never run a rule twice\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/workflow-rules/:id/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "workflow-rules",
+                ":id",
+                "runs"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "Dead-lettered jobs ",
+          "request": {
+            "method": "GET",
+            "description": "Dead-lettered jobs (final failures)\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/dead",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "dead"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Retry a dead job ",
+          "request": {
+            "method": "POST",
+            "description": "Retry a dead job (audited)\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/dead/:id/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "dead",
+                ":id",
+                "retry"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Discard a dead job ",
+          "request": {
+            "method": "POST",
+            "description": "Discard a dead job (audited)\n\nRoles: org_owner.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/dead/:id/discard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "jobs",
+                "dead",
+                ":id",
+                "discard"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analytics",
+      "item": [
+        {
+          "name": "Project health score with reasons ",
+          "request": {
+            "method": "GET",
+            "description": "Project health score with reasons (from the analytics service)\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/analytics/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "analytics",
+                "health"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Delivery forecast",
+          "request": {
+            "method": "GET",
+            "description": "Delivery forecast\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/analytics/delivery",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "analytics",
+                "delivery"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Cycle time statistics",
+          "request": {
+            "method": "GET",
+            "description": "Cycle time statistics\n\nRoles: any signed-in member of the organization.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/analytics/cycle-time",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "analytics",
+                "cycle-time"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "AI risk briefing: computed facts explained by the model, every item cited",
+          "request": {
+            "method": "POST",
+            "description": "AI risk briefing: computed facts explained by the model, every item cited; falls back to a second model, then to rules (`mode`, `confidence`)\n\nRoles: any signed-in member of the organization.\n\nRate limited per user (minute and day windows); 429 with Retry-After when exceeded.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/analytics/briefing",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "analytics",
+                "briefing"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Workload across the organization",
+          "request": {
+            "method": "GET",
+            "description": "Workload across the organization\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/analytics/workload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "analytics",
+                "workload"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assistant",
+      "item": [
+        {
+          "name": "Ask the project assistant",
+          "request": {
+            "method": "POST",
+            "description": "Ask the project assistant. Streams NDJSON events: meta (sources, prompt version), delta (text), proposal (a change waiting for approval), done (citations, redactions) or error\n\nRoles: org_owner, project_manager, member (auditors are read-only).\n\nRate limited per user (minute and day windows); 429 with Retry-After when exceeded.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/assistant/answers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "assistant",
+                "answers"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"What's overdue?\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rate an answer ",
+          "request": {
+            "method": "POST",
+            "description": "Rate an answer (helpful / not helpful)\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/answers/:id/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "answers",
+                ":id",
+                "feedback"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": \"\",\n  \"correction\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Confirm a proposed change",
+          "request": {
+            "method": "POST",
+            "description": "Confirm a proposed change; it runs as the asker through the normal services. Confirming twice returns the same result\n\nRoles: org_owner, project_manager, member (auditors are read-only).\n\nIdempotency: Confirming an already-confirmed action returns the stored result.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/actions/:id/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "actions",
+                ":id",
+                "confirm"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Reject a proposed change",
+          "request": {
+            "method": "POST",
+            "description": "Reject a proposed change\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/actions/:id/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "actions",
+                ":id",
+                "reject"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Undo a confirmed change within AI_UNDO_MINUTES",
+          "request": {
+            "method": "POST",
+            "description": "Undo a confirmed change within AI_UNDO_MINUTES\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/actions/:id/undo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "actions",
+                ":id",
+                "undo"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "The caller's pending and recent changes",
+          "request": {
+            "method": "GET",
+            "description": "The caller's pending and recent changes\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "actions"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Tools this deployment allows ",
+          "request": {
+            "method": "GET",
+            "description": "Tools this deployment allows (see agent-tools.json for schemas)\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assistant/tools",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "assistant",
+                "tools"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Agents",
+      "item": [
+        {
+          "name": "Start the triage agent for overdue work",
+          "request": {
+            "method": "POST",
+            "description": "Start the triage agent for overdue work\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/agent-runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "agent-runs"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Agent runs of a project",
+          "request": {
+            "method": "GET",
+            "description": "Agent runs of a project\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/:projectId/agent-runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                ":projectId",
+                "agent-runs"
+              ],
+              "variable": [
+                {
+                  "key": "projectId",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "A run with its steps and plan ",
+          "request": {
+            "method": "GET",
+            "description": "A run with its steps and plan (state: queued, gathering, planning, awaiting_approval, executing, completed, escalated, cancelled, expired)\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/agent-runs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "agent-runs",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Approve some or all planned actions",
+          "request": {
+            "method": "POST",
+            "description": "Approve some or all planned actions; they run as the approver\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/agent-runs/:id/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "agent-runs",
+                ":id",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Cancel a run",
+          "request": {
+            "method": "POST",
+            "description": "Cancel a run\n\nRoles: org_owner, project_manager.",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/agent-runs/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "agent-runs",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Integrations",
+      "item": [
+        {
+          "name": "Calendar feed, API tokens and email preferences of the caller",
+          "request": {
+            "method": "GET",
+            "description": "Calendar feed, API tokens and email preferences of the caller\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/integrations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "integrations"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Email notification preferences",
+          "request": {
+            "method": "PATCH",
+            "description": "Email notification preferences\n\nRoles: any signed-in member of the organization.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/preferences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "preferences"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"emailNotifications\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create ",
+          "request": {
+            "method": "POST",
+            "description": "Create (or rotate) a private ICS calendar feed URL\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/calendar-feed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "calendar-feed"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Turn the calendar feed off",
+          "request": {
+            "method": "DELETE",
+            "description": "Turn the calendar feed off\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/calendar-feed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "calendar-feed"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Personal access tokens ",
+          "request": {
+            "method": "GET",
+            "description": "Personal access tokens (for the MCP server)\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-tokens"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "Create a scoped personal access token",
+          "request": {
+            "method": "POST",
+            "description": "Create a scoped personal access token; the secret is shown once\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-tokens",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-tokens"
+              ],
+              "variable": [],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"scopes\": \"\",\n  \"expiresInDays\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Revoke a token",
+          "request": {
+            "method": "DELETE",
+            "description": "Revoke a token\n\nRoles: org_owner, project_manager, member (auditors are read-only).",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/api-tokens/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "api-tokens",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "ICS feed for calendar apps",
+          "request": {
+            "method": "GET",
+            "description": "ICS feed for calendar apps; the file name carries the feed secret\n\nNo authentication.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calendar/:file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "calendar",
+                ":file"
+              ],
+              "variable": [
+                {
+                  "key": "file",
+                  "value": ""
+                }
+              ],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "MCP",
+      "item": [
+        {
+          "name": "Model Context Protocol endpoint ",
+          "request": {
+            "method": "POST",
+            "description": "Model Context Protocol endpoint (JSON-RPC over streamable HTTP) for external AI clients. Authenticated with a personal access token whose scopes limit the tools; write tools create proposals only\n\nNo authentication.\n\nRate limited per user (minute and day windows); 429 with Retry-After when exceeded.\n\nSend `Authorization: Bearer wsp_...` (a personal access token, not a session token).",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/mcp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "mcp"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Email delivery webhook ",
+          "request": {
+            "method": "POST",
+            "description": "Email delivery webhook (Resend/Svix format). Signature checked (HMAC-SHA256, whsec_ secret, 5 min tolerance); duplicate deliveries are ignored by message id\n\nNo authentication.\n\nIdempotency: Deduplicated on the webhook message id.",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "email"
+              ],
+              "variable": [],
+              "query": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

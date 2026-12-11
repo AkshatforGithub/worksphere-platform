@@ -16,7 +16,9 @@
     "ai:reindex": "tsx --env-file-if-exists=.env src/ai/reindex.ts",
     "bench:integrations": "tsx --env-file-if-exists=.env scripts/bench-integrations.ts",
     "worker": "tsx watch --env-file-if-exists=.env src/worker.ts",
-    "start:worker": "node dist/worker.js"
+    "start:worker": "node dist/worker.js",
+    "ai:eval": "vitest run src/ai/evals",
+    "docs:api": "tsx --env-file-if-exists=.env scripts/build-api-docs.ts && tsx scripts/export-tool-schemas.ts"
   },
   "engines": {
     "node": ">=24"
@@ -28,6 +30,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
     "supertest": "^7.3.2",

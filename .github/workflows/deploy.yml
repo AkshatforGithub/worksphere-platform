@@ -1,0 +1,55 @@
+# Release: after CI passes on main, deploy staging (a Render preview of the API
+# and the Vercel preview), check it, then wait for a person to approve the
+# production environment. Rollback redeploys a chosen earlier commit.
+#
+# Repository secrets: RENDER_API_KEY, RENDER_API_SERVICE_ID, RENDER_ANALYTICS_SERVICE_ID.
+# Environments: "staging" (no approval) and "production" (required reviewer).
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: "Commit SHA to roll production back to (leave empty for a normal release)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Smoke-test the API that staging points at
+        run: |
+          curl -fsS --retry 6 --retry-delay 10 --max-time 90 "${{ vars.STAGING_API_URL }}/ready"
+          curl -fsS --max-time 30 "${{ vars.STAGING_API_URL }}/api/v1/openapi.json" > /dev/null
+
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: production # a required reviewer approves here
+    concurrency: production
+    steps:
+      - name: Choose the commit
+        id: ref
+        run: echo "sha=${{ inputs.rollback_to || github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+      - name: Deploy API and analytics on Render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          for svc in "${{ secrets.RENDER_API_SERVICE_ID }}" "${{ secrets.RENDER_ANALYTICS_SERVICE_ID }}"; do
+            curl -fsS -X POST "https://api.render.com/v1/services/$svc/deploys" \
+              -H "authorization: Bearer $RENDER_API_KEY" -H "content-type: application/json" \
+              -d "{\"commitId\": \"${{ steps.ref.outputs.sha }}\"}"
+          done
+      - name: Wait for the API to be ready
+        run: curl -fsS --retry 20 --retry-delay 15 --retry-all-errors --max-time 60 "${{ vars.PRODUCTION_API_URL }}/ready"
+      - name: Check the web app
+        run: curl -fsS --retry 6 --retry-delay 10 --max-time 60 "${{ vars.PRODUCTION_WEB_URL }}/api/health"

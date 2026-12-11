@@ -1,0 +1,12 @@
+# Reviews required from these owners (branch protection: "Require review from Code Owners").
+*                                   @AkshatforGithub
+# AI behaviour is reviewed like code: prompts, tools, agents, evaluation data and model settings.
+/apps/api/src/ai/                   @AkshatforGithub
+/apps/api/src/modules/agents/       @AkshatforGithub
+/services/analytics/src/worksphere_analytics/ai/  @AkshatforGithub
+# Security-sensitive areas.
+/apps/api/src/modules/auth/         @AkshatforGithub
+/apps/api/src/middleware/           @AkshatforGithub
+/apps/api/drizzle/                  @AkshatforGithub
+/.github/                           @AkshatforGithub
+/render.yaml                        @AkshatforGithub
