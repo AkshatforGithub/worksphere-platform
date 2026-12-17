@@ -183,6 +183,13 @@ describe("demo accounts", () => {
     expect((await request(makeApp({ config: { DEMO_LOGIN: "false" } })).get("/api/v1/auth/demo-accounts")).status).toBe(404);
   });
 
+  it("never lists real (non-demo) users", async () => {
+    await db.execute(`insert into users (id, name, email, password_hash) values ('u_real', 'Real Person', 'real.person@gmail.com', 'x')`);
+    const res = await request(makeApp()).get("/api/v1/auth/demo-accounts");
+    expect(res.body.data).toHaveLength(8);
+    expect(res.body.data.map((a: { email: string }) => a.email)).not.toContain("real.person@gmail.com");
+  });
+
   it("reports enabled features on /me", async () => {
     const res = await me(makeApp(), tokenFor("u_member"));
     expect(res.body.data.features).toEqual({ assistant: true, assistantModel: "demo model with fixed answers", analytics: false, realtime: false, agents: [] });
