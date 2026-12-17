@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, like, sql } from "drizzle-orm";
 import type { Db, Tx } from "../../db/client.js";
 import { authSessions, memberships, organizations, refreshTokens, users } from "../../db/schema.js";
 
@@ -70,4 +70,6 @@ export const listDemoAccounts = (db: Db | Tx) =>
     .from(users)
     .leftJoin(memberships, eq(memberships.userId, users.id))
     .leftJoin(organizations, eq(organizations.id, memberships.orgId))
+    // Seeded demo users all use the reserved .test domain; real accounts never appear here.
+    .where(like(users.email, "%.test"))
     .orderBy(sql`${users.isPlatformAdmin} desc`, organizations.createdAt, sql`case ${memberships.role} when 'org_owner' then 0 when 'project_manager' then 1 else 2 end`, users.name);

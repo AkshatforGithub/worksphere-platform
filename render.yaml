@@ -62,6 +62,9 @@ services:
       # PUBLIC_API_URL defaults to this service's own address (RENDER_EXTERNAL_URL).
       - key: LOG_LEVEL
         value: info
+      # One-click demo sign-in on the login page (lists the seeded *.test accounts).
+      - key: DEMO_LOGIN
+        value: "true"
 
       # Analytics: its public address, e.g. https://worksphere-analytics.onrender.com
       # Leave empty to switch analytics off.

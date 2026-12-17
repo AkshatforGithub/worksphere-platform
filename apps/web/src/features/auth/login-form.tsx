@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { FormAlert, TextField } from "@/components/ui/form-field";
@@ -17,6 +18,7 @@ export function LoginForm({ next, demoAccounts, demoPassword }: { next: string |
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
+  const [pendingDemo, setPendingDemo] = useState<string | null>(null);
   const { mutation, formError } = useActionMutation<LoginInput, { redirectTo: string }>(
     (input) => signInAction(input, next),
     setError,
@@ -51,35 +53,44 @@ export function LoginForm({ next, demoAccounts, demoPassword }: { next: string |
         </Button>
       </form>
 
-      <fieldset className="rounded-ws border border-dashed border-line p-3">
-        <legend className="px-1 font-mono text-xs text-muted">demo accounts</legend>
-        {demoPassword ? (
-          <p className="mb-2 px-2 text-xs text-muted">
-            Synthetic accounts for the demo. Pick one to fill the form; they all use the password{" "}
-            <code className="font-mono text-strong">{demoPassword}</code>.
-          </p>
-        ) : null}
-        <ul className="flex flex-col gap-1">
-          {demoAccounts.map((a) => (
-            <li key={a.email}>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 rounded-ws px-2 py-1.5 text-left hover:bg-surface-2"
-                onClick={() => {
-                  setValue("email", a.email, { shouldValidate: true });
-                  if (demoPassword) setValue("password", demoPassword, { shouldValidate: true });
-                }}
-              >
-                <span>
-                  <span className="text-strong">{a.name}</span>
-                  <span className="block font-mono text-[11px] text-muted">{a.email}</span>
-                </span>
-                <span className="text-[11px] text-accent">{a.roleLabel}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </fieldset>
+      {demoAccounts.length > 0 ? (
+        <fieldset className="rounded-ws border border-dashed border-line p-3">
+          <legend className="px-1 font-mono text-xs text-muted">demo accounts</legend>
+          {demoPassword ? (
+            <p className="mb-2 px-2 text-xs text-muted">
+              Synthetic accounts for the demo. Click one to sign in; they all use the password{" "}
+              <code className="font-mono text-strong">{demoPassword}</code>.
+            </p>
+          ) : null}
+          <ul className="flex flex-col gap-1">
+            {demoAccounts.map((a) => (
+              <li key={a.email}>
+                <button
+                  type="button"
+                  disabled={mutation.isPending}
+                  aria-busy={pendingDemo === a.email && mutation.isPending}
+                  className="flex w-full items-center justify-between gap-3 rounded-ws px-2 py-1.5 text-left hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60"
+                  onClick={() => {
+                    setValue("email", a.email, { shouldValidate: true });
+                    if (!demoPassword) return;
+                    setValue("password", demoPassword, { shouldValidate: true });
+                    setPendingDemo(a.email);
+                    mutation.mutate({ email: a.email, password: demoPassword });
+                  }}
+                >
+                  <span>
+                    <span className="text-strong">{a.name}</span>
+                    <span className="block font-mono text-[11px] text-muted">{a.email}</span>
+                  </span>
+                  <span className="text-[11px] text-accent">
+                    {pendingDemo === a.email && mutation.isPending ? "signing in…" : a.roleLabel}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      ) : null}
     </div>
   );
 }
