@@ -12,6 +12,9 @@ afterAll(() => pool.end());
 const ask = (app: ReturnType<typeof makeApp>, content: string, projectId = "p_platform", user: Parameters<typeof as>[1] = "u_member") =>
   as(app, user).post(`/api/v1/projects/${projectId}/assistant/answers`).send({ messages: [{ role: "user", content }] });
 const events = (text: string) => text.trim().split("\n").map((l) => streamEvent.parse(JSON.parse(l)));
+// The seed's due dates are fixed, so which tasks are overdue depends on today.
+// Keep WS-131 (due 2026-12-09) the only overdue task, whatever the date.
+const onlyWs131Overdue = () => db.execute(`update tasks set due_date = '2099-12-31' where project_id = 'p_platform' and id <> 't3' and due_date is not null and status <> 'done'`);
 const answers = async () => (await db.execute(`select status, attempts, error_kind, cited_keys, prompt_version, request_id, input_tokens from assistant_answers`)).rows;
 
 function failingProvider(errors: ProviderError[], then: ChatProvider = new FakeProvider(0)) {
@@ -32,6 +35,7 @@ function failingProvider(errors: ProviderError[], then: ChatProvider = new FakeP
 
 describe("assistant answers", () => {
   it("streams meta, text and a validated done event, and stores metadata (success path)", async () => {
+    await onlyWs131Overdue();
     const res = await ask(makeApp(), "What's overdue?").set("x-request-id", "req-assistant-1");
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("application/x-ndjson");
@@ -182,6 +186,7 @@ describe("assistant search notes", () => {
 
   it("still answers from the task list when search fails", async () => {
     const broken = { model: "broken", version: 1, embed: async () => Promise.reject(new Error("embedding provider down")) };
+    await onlyWs131Overdue();
     const list = events((await ask(makeApp({ createEmbedder: () => broken }), "What's overdue?")).text);
     expect(list[0]).toMatchObject({ type: "meta", notes: [] });
     expect(list.at(-1)).toMatchObject({ type: "done", citations: ["WS-131"] });
